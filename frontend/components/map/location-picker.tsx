@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Search, MapPin, Loader2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import { geolocationErrorMessage, requestCurrentLocation } from '@/lib/geolocation';
 
 // Dynamic import - SSR disable cheyyadam
 const MapContainer = dynamic(
@@ -41,8 +42,15 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recenterTarget, setRecenterTarget] = useState<[number, number] | null>(null);
   const [address, setAddress] = useState('');
   const [isMounted, setIsMounted] = useState(false);
+  const locationAttempt = useRef(0);
+  const defaultLat = defaultLocation?.lat;
+  const defaultLng = defaultLocation?.lng;
+
+  useEffect(() => () => { locationAttempt.current++; }, []);
 
   useEffect(() => {
     setIsMounted(true);
@@ -60,10 +68,12 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
   }, []);
 
   useEffect(() => {
-    if (defaultLocation) {
-      setPosition([defaultLocation.lat, defaultLocation.lng]);
+    if (defaultLat != null && defaultLng != null) {
+      const next: [number, number] = [defaultLat, defaultLng];
+      setPosition(next);
+      setRecenterTarget(next);
     }
-  }, [defaultLocation]);
+  }, [defaultLat, defaultLng]);
 
   const fetchAddress = useCallback(async (lat: number, lng: number) => {
     try {
@@ -78,8 +88,15 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
   }, []);
 
   const applyPosition = useCallback(
-    (lat: number, lng: number) => {
-      setPosition([lat, lng]);
+    (lat: number, lng: number, recenter = false) => {
+      const next: [number, number] = [lat, lng];
+      setPosition(next);
+      if (recenter) setRecenterTarget(next);
+      else {
+        locationAttempt.current++;
+        setIsLoading(false);
+      }
+      setError(null);
       fetchAddress(lat, lng);
     },
     [fetchAddress],
@@ -88,21 +105,26 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
   const handleSearch = async () => {
     if (!searchQuery) return;
     setIsLoading(true);
+    setError(null);
     try {
       const response = await fetch(
         `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
           searchQuery + ', Kadapa, Andhra Pradesh'
         )}`
       );
+      if (!response.ok) throw new Error('Search failed');
       const data = await response.json();
       if (data[0]) {
         const lat = parseFloat(data[0].lat);
         const lng = parseFloat(data[0].lon);
-        applyPosition(lat, lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error('Invalid search result');
+        applyPosition(lat, lng, true);
         setAddress(data[0].display_name);
+      } else {
+        setError('No matching area was found. Try another search or tap a point on the map.');
       }
-    } catch (error) {
-      console.error('Search failed:', error);
+    } catch {
+      setError('Could not search for that location. Try again or tap a point on the map.');
     } finally {
       setIsLoading(false);
     }
@@ -113,17 +135,20 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
     onClose();
   };
 
-  const handleUseCurrentLocation = () => {
-    if (typeof window === 'undefined' || !navigator.geolocation) return;
+  const handleUseCurrentLocation = async () => {
+    const attempt = ++locationAttempt.current;
     setIsLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        applyPosition(latitude, longitude);
-        setIsLoading(false);
-      },
-      () => setIsLoading(false)
-    );
+    setError(null);
+    try {
+      const coords = await requestCurrentLocation();
+      if (attempt === locationAttempt.current) applyPosition(coords.latitude, coords.longitude, true);
+    } catch (error) {
+      if (attempt === locationAttempt.current) {
+        setError(geolocationErrorMessage(error, 'Search for an area or tap/drag the pin on the map instead.'));
+      }
+    } finally {
+      if (attempt === locationAttempt.current) setIsLoading(false);
+    }
   };
 
   return (
@@ -142,14 +167,15 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               className="flex-1"
             />
-            <Button onClick={handleSearch} disabled={isLoading}>
+            <Button type="button" aria-label="Search location" onClick={handleSearch} disabled={isLoading}>
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             </Button>
-            <Button variant="outline" onClick={handleUseCurrentLocation} disabled={isLoading}>
+            <Button type="button" variant="outline" aria-label="Use current location" onClick={handleUseCurrentLocation} disabled={isLoading}>
               <MapPin className="h-4 w-4" />
             </Button>
           </div>
 
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <p className="text-xs text-muted-foreground">
             Click anywhere on the map or drag the pin to fine-tune your location.
           </p>
@@ -165,7 +191,7 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation }: Loc
                   attribution='&copy; OpenStreetMap'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
-                <MapClickHandler onMapClick={applyPosition} />
+                <MapClickHandler onMapClick={applyPosition} center={recenterTarget} />
                 <Marker
                   position={position}
                   draggable

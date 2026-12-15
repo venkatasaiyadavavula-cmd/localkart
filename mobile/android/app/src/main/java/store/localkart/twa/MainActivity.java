@@ -1,10 +1,13 @@
 package store.localkart.twa;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,7 +21,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -37,6 +43,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class MainActivity extends BridgeActivity {
     private final Set<WebView> popups = new HashSet<>();
     private ShellChromeClient shellChromeClient;
+    private boolean locationServicesWarningShown;
+    private final ActivityResultLauncher<String[]> locationPermissionLauncher = registerForActivityResult(
+        new ActivityResultContracts.RequestMultiplePermissions(), result -> shellGeolocation.onPermissionResult(result));
+    private final ShellGeolocation shellGeolocation = new ShellGeolocation(
+        new String[] { Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION },
+        permission -> ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED,
+        locationPermissionLauncher::launch);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -155,6 +168,17 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean locationServicesEnabled() {
+        LocationManager manager = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (manager == null) return true; // Unknown is not a reason to claim location is off.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return manager.isLocationEnabled();
+            return manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        } catch (SecurityException | IllegalArgumentException ignored) {
+            return true;
+        }
+    }
+
     @Override
     public void onDestroy() {
         if (shellChromeClient != null) shellChromeClient.dismissMediaChooser();
@@ -192,11 +216,20 @@ public class MainActivity extends BridgeActivity {
 
         @Override
         public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-            if (ShellNavigation.isTrustedOrigin(origin)) {
-                super.onGeolocationPermissionsShowPrompt(origin, callback);
-            } else {
-                callback.invoke(origin, false, false);
-            }
+            if (origin == null) return;
+            shellGeolocation.show(origin, allowed -> {
+                callback.invoke(origin, allowed, false);
+                if (allowed) {
+                    if (!locationServicesEnabled()) {
+                        if (!locationServicesWarningShown) {
+                            Toast.makeText(MainActivity.this, R.string.location_services_off, Toast.LENGTH_LONG).show();
+                            locationServicesWarningShown = true;
+                        }
+                    } else {
+                        locationServicesWarningShown = false;
+                    }
+                }
+            });
         }
 
         @Override

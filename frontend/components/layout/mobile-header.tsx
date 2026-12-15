@@ -13,7 +13,6 @@ import { useLocationStore } from '@/store/location-store';
 import { getLocationDisplayLabel } from '@/lib/geocode';
 import { LanguageToggle } from './language-toggle';
 import { LocationDialog } from '@/components/location/location-dialog';
-import { useGeolocation } from '@/hooks/use-geolocation';
 import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
 
@@ -22,7 +21,7 @@ export function MobileHeader() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { totalItems } = useCartStore();
-  const { location: savedLocation, setLocation, validateAndSetServiceability } = useLocationStore();
+  const { location: savedLocation } = useLocationStore();
   const { t } = useTranslation();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -31,16 +30,7 @@ export function MobileHeader() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const { latitude, longitude, loading: locationLoading, error: locationError, detectLocation } = useGeolocation();
-
   const locationLabel = getLocationDisplayLabel(savedLocation, t('setLocation'));
-
-  useEffect(() => {
-    if (latitude && longitude && !savedLocation) {
-      setLocation({ latitude, longitude, source: 'gps' });
-      validateAndSetServiceability(latitude, longitude);
-    }
-  }, [latitude, longitude, savedLocation, setLocation, validateAndSetServiceability]);
 
   useEffect(() => {
     const fn = (e: MouseEvent) => {
@@ -65,13 +55,7 @@ export function MobileHeader() {
 
   return (
     <>
-      <LocationDialog
-        open={showLocationDialog}
-        onOpenChange={setShowLocationDialog}
-        onDetectLocation={async () => { await detectLocation(); setShowLocationDialog(false); }}
-        locationLoading={locationLoading}
-        locationError={locationError}
-      />
+      <LocationDialog open={showLocationDialog} onOpenChange={setShowLocationDialog} />
 
       <header className="lg:hidden sticky top-0 z-50 glass border-b border-white/70 shadow-soft-sm">
         {/* Row 1: location + profile / cart / wishlist */}

@@ -9,8 +9,6 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useLocationStore } from '@/lib/store/location-store';
-import { useGeolocation } from '@/hooks/use-geolocation';
-import { reverseGeocode } from '@/lib/geocode';
 import { NearbyShopsSection } from '@/components/home/nearby-shops-section';
 import { CategoriesSection } from '@/components/home/categories-section';
 import { TrendingProductsSection } from '@/components/home/trending-products-section';
@@ -18,7 +16,6 @@ import { TodayOffersSection } from '@/components/home/today-offers-section';
 import { VideoPreviewSection } from '@/components/home/video-preview-section';
 import { HowItWorksSection } from '@/components/home/how-it-works-section';
 import { FounderSection } from '@/components/home/founder-section';
-import { LocationDialog } from '@/components/location/location-dialog';
 import { useTranslation } from '@/hooks/use-translation';
 import { buildLoginUrl, buildRegisterUrl, SELLER_ONBOARDING_PATH } from '@/lib/auth-routes';
 
@@ -30,12 +27,10 @@ const BANNERS = [
 
 export default function HomePage() {
   const { t } = useTranslation();
-  const [showLocationDialog, setShowLocationDialog] = useState(false);
   const [activeBanner, setActiveBanner] = useState(0);
   const [bannerAnimating, setBannerAnimating] = useState(false);
 
-  const { latitude, longitude, loading: locationLoading, error: locationError, detectLocation } = useGeolocation();
-  const { location: savedLocation, setLocation, validateAndSetServiceability } = useLocationStore();
+  const { location: savedLocation } = useLocationStore();
 
   const trustBadges = useMemo(() => [
     { icon: Zap, label: t('homeTrustSameDay'), sub: t('homeTrustSameDaySub'), color: '#3D5AF1', bg: '#EEF0FE' },
@@ -49,23 +44,6 @@ export default function HomePage() {
     t('homeTickerSameDay'),
     t('homeTickerCod'),
   ], [t]);
-
-  useEffect(() => {
-    if (!latitude || !longitude || savedLocation) return;
-
-    reverseGeocode(latitude, longitude).then((geo) => {
-      setLocation({
-        latitude,
-        longitude,
-        source: 'gps',
-        city: geo.city,
-        state: geo.state,
-        pincode: geo.pincode,
-        address: geo.address,
-      });
-      validateAndSetServiceability(latitude, longitude);
-    });
-  }, [latitude, longitude, savedLocation, setLocation, validateAndSetServiceability]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -90,17 +68,6 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen" style={{ background: '#F5F7FA', fontFamily: 'var(--font-sans,sans-serif)' }}>
-      <LocationDialog
-        open={showLocationDialog}
-        onOpenChange={setShowLocationDialog}
-        onDetectLocation={async () => {
-          await detectLocation();
-          setShowLocationDialog(false);
-        }}
-        locationLoading={locationLoading}
-        locationError={locationError}
-      />
-
       <div className="overflow-hidden py-2 border-b border-white/60" style={{ background: 'linear-gradient(90deg,#EEF0FE,#F5F0FF,#EEF0FE)' }}>
         <div className="flex gap-8 animate-ticker whitespace-nowrap">
           {[...ticker, ...ticker].map((item, i) => (

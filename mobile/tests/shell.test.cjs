@@ -40,8 +40,10 @@ test('Capacitor is pinned and only the production site and API are allowed', () 
 test('Android targets 36, supports 24 and preserves the Play update identity', () => {
   assert.match(gradle, /namespace = "store\.localkart\.twa"/);
   assert.match(gradle, /applicationId "store\.localkart\.twa"/);
-  assert.match(gradle, /versionCode 4\b/);
-  assert.match(gradle, /versionName "1\.0\.3"/);
+  assert.match(gradle, /versionCode 5\b/);
+  assert.match(gradle, /versionName "1\.0\.4"/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.0.4');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.0.4');
   assert.match(variables, /minSdkVersion = 24/);
   assert.match(variables, /compileSdkVersion = 36/);
   assert.match(variables, /targetSdkVersion = 36/);
@@ -69,12 +71,26 @@ test('native Back, popups, external links and system bars are wired', () => {
   assert.match(main, /onCreateWindow\(/);
   assert.match(main, /WebView\.WebViewTransport/);
   assert.match(main, /Intent\.ACTION_VIEW/);
-  assert.match(main, /super\.onGeolocationPermissionsShowPrompt/);
+  assert.match(main, /shellGeolocation\.show\(origin/);
+  assert.match(main, /new ActivityResultContracts\.RequestMultiplePermissions\(\)/);
+  assert.match(main, /locationPermissionLauncher::launch/);
+  assert.match(main, /callback\.invoke\(origin, allowed, false\)/);
+  assert.doesNotMatch(main, /super\.onGeolocationPermissionsShowPrompt/);
   assert.match(main, /super\.onShowFileChooser/);
   assert.match(main, /setAppearanceLightStatusBars\(true\)/);
   assert.match(main, /setAppearanceLightNavigationBars\(true\)/);
   assert.match(main, /setStatusBarColor\(Color\.WHITE\)/);
   assert.match(main, /setNavigationBarColor\(Color\.WHITE\)/);
+});
+
+test('Android location services off are surfaced separately from permission denial', () => {
+  assert.match(main, /if \(allowed\)/);
+  assert.match(main, /if \(!locationServicesEnabled\(\)\)/);
+  assert.match(main, /if \(!locationServicesWarningShown\)/);
+  assert.match(main, /manager\.isLocationEnabled\(\)/);
+  assert.match(main, /manager\.isProviderEnabled\(LocationManager\.GPS_PROVIDER\)/);
+  assert.match(main, /manager\.isProviderEnabled\(LocationManager\.NETWORK_PROVIDER\)/);
+  assert.match(read('android/app/src/main/res/values/strings.xml'), /name="location_services_off"[^>]*>Device location is off/);
 });
 
 test('native splash is white and has no logo, including Android 12+', () => {
