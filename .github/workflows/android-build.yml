@@ -88,21 +88,18 @@ jobs:
             exit 0
           else
             status=$?
-            # Emit fixed messages only: Gradle errors can contain signing identifiers.
-            if grep -Eiq 'Could not download|Could not GET|Could not HEAD|Received status code|status code (403|404|429|500|502|503)|SSLHandshakeException|PKIX path building failed|Remote host terminated the handshake|Connection timed out|Read timed out' "$log"; then
+            # Emit fixed messages and sanitized compiler errors only; Gradle may print signing identifiers.
+            if grep -Eiq 'Could not download|Could not GET|Could not HEAD|Received status code|SSLHandshakeException|PKIX path building failed|Remote host terminated the handshake|Connection timed out|Read timed out' "$log"; then
               echo '::error::Gradle could not download a distribution or dependency; check network access and repository availability.'
             fi
-            if grep -Eiq 'Could not resolve|Could not find (com\.|androidx\.|org\.)|No matching variant|No cached version|not found in any of the following sources' "$log"; then
+            if grep -Eiq 'Could not resolve|Could not find (com\.|androidx\.|org\.)|No matching variant|No cached version' "$log"; then
               echo '::error::Gradle could not resolve a dependency or plugin; check the declared versions and repositories.'
             fi
             if grep -Eiq 'SDK location not found|Failed to install|licenses have not been accepted|license for package|Failed to find (Build Tools|Platform)' "$log"; then
               echo '::error::Gradle could not use the Android SDK; check the SDK location, platform, build tools and licenses.'
             fi
-            if grep -Eiq 'Unsupported class file major version|invalid source release|requires Java|No matching toolchains|Could not find or load main class org.gradle.wrapper|Could not initialize class' "$log"; then
+            if grep -Eiq 'Unsupported class file major version|invalid source release|requires Java|No matching toolchains|Could not find or load main class org.gradle.wrapper' "$log"; then
               echo '::error::Gradle could not use the required Java version or wrapper; check JDK 21 and the Gradle wrapper.'
-            fi
-            if grep -Eiq 'Could not find method|Could not find property|Could not create task|Could not determine the dependencies|A problem occurred evaluating|A problem occurred configuring|Could not initialize project|Plugin with id|Plugin \[id:' "$log"; then
-              echo '::error::Gradle could not configure the Android project; check the Gradle build scripts and plugin configuration.'
             fi
             if grep -Eiq 'keystore (was tampered|password)|Invalid keystore|Cannot recover key|UnrecoverableKeyException|Failed to read key|Failed to load signer|No key with alias|Alias .* does not exist|:app:(validateSigningRelease|signReleaseBundle|packageRelease|signRelease) FAILED' "$log"; then
               echo '::error::Gradle could not complete release signing; check the keystore format, passwords and alias without printing them.'
@@ -113,34 +110,15 @@ jobs:
             if grep -Eiq 'Compilation failed|error: |Cannot find symbol|package .* does not exist' "$log"; then
               echo '::error::Gradle reported a Java compilation error.'
             fi
-            if grep -Eiq 'warnings found and -Werror specified|invalid flag|bad class file|does not override or implement|unreported exception|exception .* is never thrown|illegal start|reached end of file|not a statement|missing return statement|might not have been initialized|cannot assign a value to final variable|unclosed string literal|unmappable character|duplicate class' "$log"; then
-              echo '::error::Java reported a compiler option, source, or class-file error.'
+            if grep -Fq 'attempting to assign weaker access privileges' "$log"; then
+              echo '::error::A Java override reduced method visibility; match the superclass access modifier.'
             fi
-            if grep -Eiq 'cannot find symbol' "$log"; then
-              echo '::error::Java could not find a referenced symbol.'
-            fi
-            if grep -Eiq 'does not override abstract method|is not abstract and does not override' "$log"; then
-              echo '::error::Java reported a missing abstract method implementation.'
-            fi
-            if grep -Eiq 'method .* cannot be applied|incompatible types|no suitable method found|no suitable constructor found' "$log"; then
-              echo '::error::Java reported a method or type mismatch.'
-            fi
-            if grep -Eiq 'package .* does not exist|cannot access' "$log"; then
-              echo '::error::Java could not access a referenced package or class.'
-            fi
-            for task in ':app:compileDebugJavaWithJavac' ':app:compileReleaseJavaWithJavac' ':app:processDebugResources' ':app:processReleaseResources' ':app:mergeDebugResources' ':app:mergeReleaseResources' ':app:generateDebugRFile' ':app:generateReleaseRFile' ':app:lintVitalAnalyzeRelease' ':app:lintVitalReportRelease' ':capacitor-android:compileDebugJavaWithJavac' ':capacitor-android:compileReleaseJavaWithJavac' ':capacitor-android:processDebugResources' ':capacitor-android:processReleaseResources' ':capacitor-cordova-android-plugins:compileDebugJavaWithJavac' ':capacitor-cordova-android-plugins:compileReleaseJavaWithJavac'; do
-              if grep -Fq "> Task $task FAILED" "$log"; then echo "::error::Gradle task failed: $task"; fi
-            done
-            if grep -Fq 'MainActivity.java' "$log"; then echo '::error::The compiler referenced MainActivity.java.'; fi
-            if grep -Fq 'ShellNavigation.java' "$log"; then echo '::error::The compiler referenced ShellNavigation.java.'; fi
-            for symbol in 'getFilenameHint' 'getTitle' 'getMode' 'getAcceptTypes' 'isCaptureEnabled' 'createIntent' 'setNavigationBarContrastEnforced' 'setStatusBarContrastEnforced' 'setAppearanceLightStatusBars' 'setAppearanceLightNavigationBars' 'launchIntent' 'setWebViewClient' 'BridgeWebViewClient' 'BridgeWebChromeClient' 'setDecorFitsSystemWindows' 'getInsetsController' 'setSupportMultipleWindows' 'FileChooserParams' 'WindowInsetsControllerCompat' 'SplashScreen' 'windowSplashScreenIconBackgroundColor' 'windowLightNavigationBar' 'AppTheme_NoActionBar' 'Theme.SplashScreen'; do
-              if grep -Eiq "symbol:[[:space:]]*(class|variable|method)[[:space:]]+$symbol([[:space:]()]|$)|error:.*$symbol" "$log"; then echo "::error::Compiler diagnostic referenced: $symbol"; fi
-            done
             python3 - <<'PY'
           import os, re
           from pathlib import Path
           secrets = [os.environ.get(k, '') for k in ('ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD')]
           log = Path(os.environ['RUNNER_TEMP']) / 'localkart-gradle.log'
+          seen = set()
           for line in log.read_text(errors='replace').splitlines():
               match = re.search(r'(?:^|/)(MainActivity|ShellNavigation)\.java:(\d+):\s*error:\s*(.*)', line)
               if not match:
@@ -150,11 +128,11 @@ jobs:
                   if secret:
                       message = message.replace(secret, '[REDACTED]')
               message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f'::error::Java compiler ({match.group(1)}.java:{match.group(2)}): {message}')
+              key = (match.group(1), match.group(2), message)
+              if key not in seen:
+                  seen.add(key)
+                  print(f'::error::Java compiler ({key[0]}.java:{key[1]}): {message}')
           PY
-            if grep -Eiq 'OutOfMemoryError|Java heap space|GC overhead limit exceeded' "$log"; then
-              echo '::error::Gradle ran out of memory.'
-            fi
             echo '::error::Gradle failed while running tests or building the signed release. The raw log is not printed because it may contain signing identifiers.'
             exit "$status"
           fi
