@@ -10,6 +10,29 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
+const publicAuthPaths = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/send-otp',
+  '/auth/verify-otp',
+  '/auth/reset-password',
+  '/auth/refresh',
+  '/seller/staff/login',
+]);
+const authPages = new Set(['/login', '/register', '/forgot-password', '/work/login']);
+
+function normalizePath(path: string) {
+  return `/${path.replace(/^\/+|\/+$/g, '')}`;
+}
+
+function isPublicAuthRequest(url?: string) {
+  if (!url) return false;
+  const path = url.split(/[?#]/, 1)[0]
+    .replace(/^https?:\/\/[^/]+/, '')
+    .replace(/^\/?api\/v1(?=\/)/, '');
+  return publicAuthPaths.has(normalizePath(path));
+}
+
 // Request interceptor to add auth token
 apiClient.interceptors.request.use(
   (config) => {
@@ -31,8 +54,12 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    // Handle 401 Unauthorized - try refresh token
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // Public credential failures (including login) must reach the caller unchanged.
+    // Only a protected request with an expired session should attempt refresh.
+    if (
+      error.response?.status === 401 && originalRequest && !originalRequest._retry &&
+      !isPublicAuthRequest(originalRequest.url)
+    ) {
       originalRequest._retry = true;
       try {
         const storedRefreshToken = localStorage.getItem('refreshToken');
@@ -48,14 +75,17 @@ apiClient.interceptors.response.use(
           return apiClient(originalRequest);
         }
       } catch (refreshError) {
-        // Refresh failed - logout
+        // Clear the expired session without disrupting a public auth page (or its redirect query).
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
+        document.cookie = 'accessToken=; path=/; max-age=0; SameSite=Lax';
+        document.cookie = 'refreshToken=; path=/; max-age=0; SameSite=Lax';
         const path = window.location.pathname;
-        const intent = path.startsWith('/dashboard') || path.startsWith('/seller') ? 'seller' : 'customer';
-        const redirect = path.startsWith('/login') ? '/' : path;
-        window.location.href = `/login?intent=${intent}&redirect=${encodeURIComponent(redirect)}`;
-        toast.error('Session expired. Please login again.');
+        if (!authPages.has(normalizePath(path))) {
+          const intent = path.startsWith('/dashboard') || path.startsWith('/seller') ? 'seller' : 'customer';
+          window.location.href = `/login?intent=${intent}&redirect=${encodeURIComponent(path)}`;
+          toast.error('Session expired. Please login again.');
+        }
       }
     }
 
