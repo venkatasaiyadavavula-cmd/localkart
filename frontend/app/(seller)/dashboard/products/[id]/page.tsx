@@ -7,7 +7,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import axios from 'axios';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,7 +23,11 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSellerProduct } from '@/hooks/use-product';
 import { useUpdateProduct } from '@/hooks/use-update-product';
-import { uploadMediaFiles } from '@/lib/utils/media';
+import { selectMediaFiles } from '@/lib/utils/media';
+import { useMediaUpload } from '@/hooks/use-media-upload';
+import { MediaUploadProgress } from '@/components/forms/media-upload-progress';
+import { getApiErrorMessage, getApiStatus } from '@/lib/api/errors';
+import { ErrorState } from '@/components/ui/error-state';
 import {
   ProductImagesUploadSection,
   ProductVideosUploadSection,
@@ -73,7 +76,7 @@ export default function EditProductPage() {
   const router = useRouter();
   const productId = params.id as string;
 
-  const { data: product, isLoading: productLoading, isError: productError } = useSellerProduct(productId);
+  const { data: product, isLoading: productLoading, isError: productError, error: productLoadError, refetch: refetchProduct } = useSellerProduct(productId);
   const { updateProduct, isLoading: isUpdating } = useUpdateProduct();
 
   const [existingImages, setExistingImages] = useState<string[]>([]);
@@ -85,7 +88,10 @@ export default function EditProductPage() {
   const [formHydrated, setFormHydrated] = useState(false);
   const [variantsEnabled, setVariantsEnabled] = useState(false);
   const [variants, setVariants] = useState<ProductVariantInput[]>([]);
-  const [initialVariantSnapshot, setInitialVariantSnapshot] = useState('');
+  const [initialVariantSnapshot, setInitialVariantSnapshot] = useState('[]');
+  const imageUpload = useMediaUpload('image');
+  const videoUpload = useMediaUpload('video');
+  const busy = isUpdating || imageUpload.isUploading || videoUpload.isUploading;
 
   const {
     register,
@@ -130,13 +136,16 @@ export default function EditProductPage() {
     } else {
       setVariantsEnabled(false);
       setVariants([]);
-      setInitialVariantSnapshot('');
+      setInitialVariantSnapshot('[]');
     }
     setFormHydrated(true);
   }, [product, reset]);
 
   const handleNewImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const selection = selectMediaFiles(Array.from(e.target.files || []), 'image');
+    e.target.value = '';
+    if (selection.errors.length) toast.error(selection.errors.join('; '));
+    const files = selection.files;
     const totalImages = existingImages.length + newImages.length + files.length;
     if (totalImages > 5) {
       toast.error('Maximum 5 images allowed');
@@ -152,13 +161,17 @@ export default function EditProductPage() {
   };
 
   const removeNewImage = (index: number) => {
+    imageUpload.forget(newImages[index]);
     setNewImages((prev) => prev.filter((_, i) => i !== index));
     URL.revokeObjectURL(newImageUrls[index]);
     setNewImageUrls((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleNewVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const selection = selectMediaFiles(Array.from(e.target.files || []), 'video');
+    e.target.value = '';
+    if (selection.errors.length) toast.error(selection.errors.join('; '));
+    const files = selection.files;
     const totalVideos = existingVideos.length + newVideos.length + files.length;
     if (totalVideos > 3) {
       toast.error('Maximum 3 videos allowed');
@@ -174,12 +187,14 @@ export default function EditProductPage() {
   };
 
   const removeNewVideo = (index: number) => {
+    videoUpload.forget(newVideos[index]);
     setNewVideos((prev) => prev.filter((_, i) => i !== index));
     URL.revokeObjectURL(newVideoUrls[index]);
     setNewVideoUrls((prev) => prev.filter((_, i) => i !== index));
   };
 
   const onSubmit = async (data: ProductFormData) => {
+    if (busy) return;
     if (existingImages.length + newImages.length === 0) {
       toast.error('At least one product image is required');
       return;
@@ -188,12 +203,12 @@ export default function EditProductPage() {
     try {
       let uploadedImageUrls: string[] = [];
       if (newImages.length > 0) {
-        uploadedImageUrls = await uploadMediaFiles(newImages);
+        uploadedImageUrls = await imageUpload.upload(newImages);
       }
 
       let uploadedVideoUrls: string[] = [];
       if (newVideos.length > 0) {
-        uploadedVideoUrls = await uploadMediaFiles(newVideos);
+        uploadedVideoUrls = await videoUpload.upload(newVideos);
       }
 
       const allImages = [...existingImages, ...uploadedImageUrls];
@@ -210,22 +225,18 @@ export default function EditProductPage() {
 
       if (variantsEnabled && variants.length > 0) {
         (payload as { variants?: ProductVariantInput[] }).variants = variants;
-      } else if (initialVariantSnapshot) {
+      } else if (initialVariantSnapshot !== '[]') {
         (payload as { variants?: ProductVariantInput[] }).variants = [];
       }
 
-      await updateProduct({
+      const updated = await updateProduct({
         productId,
         data: payload,
       });
-      toast.success('Product updated successfully. Changes pending approval.');
+      toast.success(updated?.status === 'pending' ? 'Product updated successfully. Changes pending approval.' : 'Product updated successfully.');
       router.push('/dashboard/products');
     } catch (error: unknown) {
-      if (axios.isAxiosError(error)) {
-        return;
-      }
-      const message = error instanceof Error ? error.message : 'Failed to update product';
-      toast.error(message);
+      toast.error(getApiErrorMessage(error, 'Failed to update product. Please try again.'));
     }
   };
 
@@ -239,7 +250,7 @@ export default function EditProductPage() {
 
   const hasVariantChanges =
     JSON.stringify(variants) !== initialVariantSnapshot ||
-    (variantsEnabled && variants.length > 0 && !initialVariantSnapshot);
+    (variantsEnabled && variants.length > 0 && initialVariantSnapshot === '[]');
 
   const canSave = isDirty || hasMediaChanges || hasVariantChanges;
 
@@ -259,6 +270,9 @@ export default function EditProductPage() {
   }
 
   if (productError || !product) {
+    if (productError && getApiStatus(productLoadError) !== 404) {
+      return <ErrorState title="Could not load product" message={getApiErrorMessage(productLoadError, 'Please retry loading this product.')} onRetry={() => refetchProduct()} />;
+    }
     return (
       <div className="space-y-4 py-12 text-center">
         <h1 className="text-xl font-bold">Product not found</h1>
@@ -321,7 +335,7 @@ export default function EditProductPage() {
                     <Label htmlFor="categoryType">Category *</Label>
                     <Select
                       value={watch('categoryType')}
-                      onValueChange={(value) => setValue('categoryType', value as ProductCategoryType)}
+                      onValueChange={(value) => setValue('categoryType', value as ProductCategoryType, { shouldDirty: true, shouldValidate: true })}
                     >
                       <SelectTrigger>
                         <SelectValue />
@@ -381,6 +395,7 @@ export default function EditProductPage() {
               onUpload={handleNewImageUpload}
               onRemoveExisting={removeExistingImage}
               onRemoveNew={removeNewImage}
+              disabled={busy}
               required
             />
 
@@ -391,7 +406,10 @@ export default function EditProductPage() {
               onUpload={handleNewVideoUpload}
               onRemoveExisting={removeExistingVideo}
               onRemoveNew={removeNewVideo}
+              disabled={busy}
             />
+            <MediaUploadProgress progress={imageUpload.progress} error={imageUpload.error} label="Photos" />
+            <MediaUploadProgress progress={videoUpload.progress} error={videoUpload.error} label="Videos" />
           </div>
 
           {/* Sidebar */}
@@ -401,9 +419,9 @@ export default function EditProductPage() {
                 <CardTitle>Update</CardTitle>
               </CardHeader>
               <CardContent>
-                <Button type="submit" className="w-full" disabled={!canSave || isUpdating}>
-                  {isUpdating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  Save Changes
+                <Button type="submit" className="w-full" disabled={!canSave || busy}>
+                  {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {imageUpload.isUploading ? 'Uploading photos…' : videoUpload.isUploading ? 'Uploading videos…' : 'Save Changes'}
                 </Button>
               </CardContent>
             </Card>

@@ -6,6 +6,7 @@ export function useUpdateProduct() {
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
+    retry: false,
     mutationFn: async ({
       productId,
       formData,
@@ -38,8 +39,8 @@ export function useUpdateProduct() {
         }
       }
 
-      const { data: response } = await apiClient.put(`/catalog/seller/products/${productId}`, payload);
-      return unwrapApiData(response);
+      const { data: response } = await apiClient.put(`/catalog/seller/products/${productId}`, payload, { skipErrorToast: true });
+      return unwrapApiData<{ status?: string }>(response);
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'products'] });

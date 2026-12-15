@@ -1,5 +1,5 @@
 import { MediaService } from './media.service';
-import { putObjectBuffer } from '../../config/storage.config';
+import { getSignedUploadUrl, putObjectBuffer } from '../../config/storage.config';
 import { SubscriptionPlan, SubscriptionStatus } from '../../core/entities/subscription.entity';
 
 jest.mock('../../config/storage.config', () => ({
@@ -79,6 +79,20 @@ describe('MediaService.uploadVideo', () => {
 
     expect(result.chargeAmount).toBe(0);
     expect(videoUploadChargeRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('does not charge when video storage fails and returns an actionable error', async () => {
+    (putObjectBuffer as jest.Mock).mockRejectedValueOnce(new Error('sensitive storage detail'));
+    const file = { originalname: 'clip.mp4', mimetype: 'video/mp4', size: 512, buffer: Buffer.from('x') } as Express.Multer.File;
+    await expect(service.uploadVideo('seller-1', file)).rejects.toMatchObject({ status: 503, message: 'Could not save the video to file storage. Please try again.' });
+    expect(videoUploadChargeRepo.save).not.toHaveBeenCalled();
+    expect(mediaQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('does not expose signing failures for general file uploads', async () => {
+    (getSignedUploadUrl as jest.Mock).mockRejectedValueOnce(new Error('sensitive storage detail'));
+    const file = { originalname: 'photo.jpg', mimetype: 'image/jpeg', size: 512 } as Express.Multer.File;
+    await expect(service.uploadFile('seller-1', file)).rejects.toMatchObject({ status: 503, message: 'Could not prepare file storage. Please try again.' });
   });
 
   it('still returns publicUrl when transcode queue is unavailable', async () => {

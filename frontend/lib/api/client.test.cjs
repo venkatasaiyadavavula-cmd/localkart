@@ -17,6 +17,13 @@ function loadClient(notices) {
   const module = { exports: {} };
   const localRequire = (name) => {
     if (name === '@/lib/api-config') return { API_URL };
+    if (name === '@/lib/api/errors') {
+      const source = fs.readFileSync(path.join(__dirname, 'errors.ts'), 'utf8');
+      const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+      const module = { exports: {} };
+      new Function('require', 'module', 'exports', compiled)(require, module, module.exports);
+      return module.exports;
+    }
     if (name === 'sonner') return { toast: { error: (message) => notices.push(message) } };
     return requireFromClient(name);
   };
@@ -204,4 +211,22 @@ test('public login 429 passes through without refresh and retains its rate-limit
   assert.deepEqual(calls.map((call) => call.url), ['/auth/login']);
   assert.equal(location.href, '/login');
   assert.deepEqual(notices, ['ThrottlerException: Too Many Requests']);
+});
+
+
+test('seller mutations can suppress duplicate global toasts and preserve validation arrays', async (t) => {
+  const { apiClient, notices } = setup(t, () => ({ status: 400, data: { message: ['name is required', 'phone is invalid'] } }));
+  await assert.rejects(apiClient.post('/seller/shop', {}, { skipErrorToast: true }), (error) => {
+    assert.deepEqual(error.response.data.message, ['name is required', 'phone is invalid']);
+    return true;
+  });
+  assert.deepEqual(notices, []);
+});
+
+test('multipart requests clear JSON content type so the browser supplies the boundary', async (t) => {
+  const { apiClient, calls } = setup(t, () => ({ data: { ok: true } }));
+  const form = new FormData();
+  form.append('file', new Blob(['x']), 'file.pdf');
+  await apiClient.post('/media/upload', form);
+  assert.equal(calls[0].headers.get('Content-Type'), false);
 });

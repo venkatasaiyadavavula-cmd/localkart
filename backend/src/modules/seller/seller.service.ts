@@ -21,6 +21,7 @@ import {
   enrichShopWithHoursStatus,
 } from '../../core/utils/shop-hours.util';
 import type { OperatingHours } from '../../core/types/shop-hours.types';
+import { shopUpdateRequiresReapproval } from './shop-reapproval.util';
 
 @Injectable()
 export class SellerService {
@@ -122,12 +123,15 @@ export class SellerService {
       throw new NotFoundException('Shop not found');
     }
 
-    if (shopProfileDto.name) {
+    if (shopProfileDto.name && shopProfileDto.name !== shop.name) {
       shop.slug = await this.allocateUniqueSlug(shopProfileDto.name, shop.id);
     }
 
+    const requiresReapproval = shopUpdateRequiresReapproval(shopProfileDto, shop);
     Object.assign(shop, shopProfileDto);
-    shop.status = ShopStatus.PENDING; // Require re-approval after significant changes
+    if (requiresReapproval && shop.status !== ShopStatus.SUSPENDED) {
+      shop.status = ShopStatus.PENDING;
+    }
 
     await this.shopRepository.save(shop);
 

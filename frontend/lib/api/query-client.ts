@@ -14,9 +14,7 @@ const queryClientConfig: QueryClientConfig = {
     },
     mutations: {
       retry: 1,
-      onError: (error: any) => {
-        console.error('Mutation error:', error);
-      },
+      // Do not log Axios errors: they may contain request headers or credentials.
     },
   },
 };

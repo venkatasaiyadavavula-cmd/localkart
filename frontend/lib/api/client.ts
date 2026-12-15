@@ -1,6 +1,14 @@
 import axios from 'axios';
 import { toast } from 'sonner';
 import { API_URL } from '@/lib/api-config';
+import { getApiErrorMessage } from '@/lib/api/errors';
+
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** Set when the caller renders its own specific error instead of a global toast. */
+    skipErrorToast?: boolean;
+  }
+}
 
 export const apiClient = axios.create({
   baseURL: API_URL,
@@ -41,7 +49,8 @@ apiClient.interceptors.request.use(
       config.headers.Authorization = `Bearer ${token}`;
     }
     if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
-      delete config.headers['Content-Type'];
+      // false suppresses Axios's URL-encoded POST default; the browser supplies multipart + boundary.
+      config.headers.set('Content-Type', false, true);
     }
     return config;
   },
@@ -89,12 +98,12 @@ apiClient.interceptors.response.use(
       }
     }
 
-    // Handle other errors
-    const message = error.response?.data?.message || error.message || 'An error occurred';
-    if (error.response?.status >= 500) {
-      toast.error('Server error. Please try again later.');
-    } else if (error.response?.status !== 401) {
-      toast.error(message);
+    // Local seller forms can render their own error (and retry) without duplicate toasts.
+    if (!originalRequest?.skipErrorToast && error.response?.status !== 401) {
+      const context = originalRequest?.url?.includes('/upload-video') ? 'video'
+        : originalRequest?.url?.includes('/bulk-upload') ? 'bulk'
+        : originalRequest?.url?.includes('/media/upload') ? 'upload' : undefined;
+      toast.error(getApiErrorMessage(error, 'An error occurred', context));
     }
 
     return Promise.reject(error);

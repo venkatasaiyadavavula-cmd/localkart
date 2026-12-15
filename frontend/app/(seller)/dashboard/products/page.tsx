@@ -26,6 +26,7 @@ import { formatPrice, getProductUrl } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { parseQuickEditValues } from '@/lib/seller/quick-edit-product';
 import { ErrorState } from '@/components/ui/error-state';
+import { getApiErrorMessage } from '@/lib/api/errors';
 
 const statusConfig: Record<string, { label: string; color: string; icon: any }> = {
   draft:        { label: 'Draft',        color: 'bg-gray-100 text-gray-700',   icon: Clock },
@@ -47,7 +48,7 @@ export default function SellerProductsPage() {
 
   const [quickEditError, setQuickEditError] = useState<string | null>(null);
 
-  const { data: productsList, isLoading, isError, refetch, deleteProduct, updateProduct } = useSellerProducts({ search: searchQuery });
+  const { data: productsList, isLoading, isError, error, refetch, deleteProduct, updateProduct } = useSellerProducts({ search: searchQuery });
 
   const products = productsList || [];
   const filtered = activeFilter === 'all' ? products : products.filter((p: any) => p.status === activeFilter);
@@ -66,8 +67,8 @@ export default function SellerProductsPage() {
       await deleteProduct(deleteId);
       toast.success('Product deleted');
       setDeleteId(null);
-    } catch {
-      toast.error('Failed to delete');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to delete product. Please try again.'));
     } finally {
       setIsDeleting(false);
     }
@@ -97,8 +98,8 @@ export default function SellerProductsPage() {
       });
       toast.success('Price & stock updated. Product may need re-approval if it was live.');
       setEditProduct(null);
-    } catch {
-      toast.error('Failed to update');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to update product. Please try again.'));
     } finally {
       setSavingQuick(false);
     }
@@ -174,7 +175,7 @@ export default function SellerProductsPage() {
       {/* Products list */}
       <div className="px-4 space-y-3">
         {isError ? (
-          <ErrorState title="Could not load products" onRetry={() => refetch()} />
+          <ErrorState title="Could not load products" message={getApiErrorMessage(error, 'Please retry loading your products.')} onRetry={() => refetch()} />
         ) : isLoading
           ? Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="bg-white rounded-2xl p-4 flex gap-3 items-center">

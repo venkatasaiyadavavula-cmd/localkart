@@ -15,21 +15,21 @@ import {
   shouldShowSuspendedScreen,
   type SellerShopUser,
 } from '@/lib/seller-shop-routing';
-import { SellerPendingScreen } from '@/components/seller/seller-pending-screen';
-import { SellerRejectedScreen } from '@/components/seller/seller-rejected-screen';
-import { SellerSuspendedScreen } from '@/components/seller/seller-suspended-screen';
+import { SellerShopStatusScreen } from '@/components/seller/seller-shop-status-screen';
+import { ErrorState } from '@/components/ui/error-state';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export function SellerOnboardingGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
-  const { data: profile, isLoading } = useQuery({
+  const { data: profile, isLoading, isError, error, refetch } = useQuery({
     queryKey: SELLER_ONBOARDING_GATE_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get('/users/profile');
+      const { data } = await apiClient.get('/users/profile', { skipErrorToast: true, timeout: 15_000 });
       return unwrapApiData<SellerShopUser & { role?: string }>(data);
     },
-    retry: 1,
+    retry: false,
     staleTime: 30_000,
   });
 
@@ -50,16 +50,24 @@ export function SellerOnboardingGate({ children }: { children: React.ReactNode }
     );
   }
 
+  if (isError) {
+    return <ErrorState title="Could not load your shop status" message={getApiErrorMessage(error, 'Please retry before submitting another shop.')} onRetry={() => refetch()} />;
+  }
+
+  if (!profile || (!profile.id && !profile.role && !ctx.hasShop)) {
+    return <ErrorState title="Could not load your shop status" message="Please retry before submitting another shop." onRetry={() => refetch()} />;
+  }
+
   if (shouldShowPendingScreen(ctx)) {
-    return <SellerPendingScreen shopName={ctx.shopName} submittedAt={ctx.submittedAt} />;
+    return <SellerShopStatusScreen initialStatus="pending" shopName={ctx.shopName} submittedAt={ctx.submittedAt} />;
   }
 
   if (shouldShowRejectedScreen(ctx)) {
-    return <SellerRejectedScreen shopName={ctx.shopName} />;
+    return <SellerShopStatusScreen initialStatus="rejected" shopName={ctx.shopName} />;
   }
 
   if (shouldShowSuspendedScreen(ctx)) {
-    return <SellerSuspendedScreen shopName={ctx.shopName} />;
+    return <SellerShopStatusScreen initialStatus="suspended" shopName={ctx.shopName} />;
   }
 
   if (shouldAllowDashboard(ctx)) {
@@ -70,9 +78,10 @@ export function SellerOnboardingGate({ children }: { children: React.ReactNode }
     );
   }
 
-  if (shouldShowOnboardingForm(ctx)) {
-    return <>{children}</>;
+  if (ctx.hasShop && !ctx.shopStatus) {
+    return <ErrorState title="Could not determine your shop status" message="Your shop exists, but its approval status is unavailable. Please retry." onRetry={() => refetch()} />;
   }
 
+  if (shouldShowOnboardingForm(ctx)) return <>{children}</>;
   return <>{children}</>;
 }

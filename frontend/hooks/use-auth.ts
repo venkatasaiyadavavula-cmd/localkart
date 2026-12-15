@@ -73,7 +73,7 @@ export const useAuthStore = create<AuthStore>()(
         const refreshToken = localStorage.getItem('refreshToken');
         if (refreshToken) {
           try {
-            const { data } = await apiClient.post('/auth/refresh', { refreshToken });
+            const { data } = await apiClient.post('/auth/refresh', { refreshToken }, { skipErrorToast: true, timeout: 10_000 });
             const payload = data.data ?? data;
             if (payload?.accessToken) {
               localStorage.setItem('accessToken', payload.accessToken);
@@ -87,7 +87,7 @@ export const useAuthStore = create<AuthStore>()(
           }
         }
 
-        const { data } = await apiClient.get('/users/profile');
+        const { data } = await apiClient.get('/users/profile', { skipErrorToast: true, timeout: 15_000 });
         const profile = (data.data ?? data) as Record<string, unknown>;
         const user = mapProfileToUser(profile);
         set({ user, isAuthenticated: true, isLoading: false });
@@ -96,7 +96,7 @@ export const useAuthStore = create<AuthStore>()(
       login: async (phone, password, rememberMe = false) => {
         set({ isLoading: true });
         try {
-          const { data } = await apiClient.post('/auth/login', { phone, password });
+          const { data } = await apiClient.post('/auth/login', { phone, password }, { skipErrorToast: true, timeout: 15_000 });
           const { accessToken, refreshToken, user } = data.data || data;
           localStorage.setItem('accessToken', accessToken);
           if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
@@ -120,7 +120,7 @@ export const useAuthStore = create<AuthStore>()(
             // Prevents a lingering old session from being used for seller onboarding
             // (e.g. createShop) under the wrong account after registering a new phone.
             try {
-              await apiClient.post('/auth/logout', {});
+              await apiClient.post('/auth/logout', {}, { skipErrorToast: true, timeout: 10_000 });
             } catch {
               // Best-effort — prior session may already be invalid or wrong user.
             }
@@ -131,7 +131,7 @@ export const useAuthStore = create<AuthStore>()(
 
           const payload = { ...data };
           if (!payload.email) delete payload.email;
-          const response = await apiClient.post('/auth/register', payload);
+          const response = await apiClient.post('/auth/register', payload, { skipErrorToast: true, timeout: 15_000 });
           if (!response.data) {
             throw new Error('Registration failed');
           }
@@ -158,14 +158,14 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       sendOtp: async (phone, mode = 'register', orderId = null) => {
-        await apiClient.post('/auth/send-otp', { phone, mode, orderId });
+        await apiClient.post('/auth/send-otp', { phone, mode, orderId }, { timeout: 15_000 });
         toast.success('OTP sent successfully');
       },
 
       verifyOtp: async (phone, otp, mode = 'register', orderId = null) => {
         set({ isLoading: true });
         try {
-          const { data } = await apiClient.post('/auth/verify-otp', { phone, otp, mode, orderId });
+          const { data } = await apiClient.post('/auth/verify-otp', { phone, otp, mode, orderId }, { timeout: 15_000 });
           const { accessToken, refreshToken, user } = data.data || data;
           if (accessToken) {
             localStorage.setItem('accessToken', accessToken);

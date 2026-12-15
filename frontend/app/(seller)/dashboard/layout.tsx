@@ -2,10 +2,8 @@ import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { SellerHeader } from '@/components/seller/seller-header';
 import { SellerSidebar } from '@/components/seller/seller-sidebar';
-import { SellerPendingScreen } from '@/components/seller/seller-pending-screen';
-import { SellerRejectedScreen } from '@/components/seller/seller-rejected-screen';
 import { SellerSuspendedGate } from '@/components/seller/seller-suspended-gate';
-import { SellerSuspendedScreen } from '@/components/seller/seller-suspended-screen';
+import { SellerShopStatusScreen } from '@/components/seller/seller-shop-status-screen';
 import { getServerSession, hasAccessTokenCookie } from '@/lib/auth';
 import { authTrace } from '@/lib/auth-trace';
 import { resolveSellerShopContext } from '@/lib/seller-shop-routing';
@@ -51,7 +49,7 @@ export default async function SellerDashboardLayout({
     authTrace('seller-layout', { action: 'pending-screen', shopStatus });
     return (
       <div className="flex min-h-screen bg-muted/20">
-        <SellerPendingScreen shopName={shopName} submittedAt={submittedAt} />
+        <SellerShopStatusScreen initialStatus="pending" shopName={shopName} submittedAt={submittedAt} />
       </div>
     );
   }
@@ -60,7 +58,7 @@ export default async function SellerDashboardLayout({
     authTrace('seller-layout', { action: 'rejected-screen', shopStatus });
     return (
       <div className="flex min-h-screen bg-muted/20">
-        <SellerRejectedScreen shopName={shopName} />
+        <SellerShopStatusScreen initialStatus="rejected" shopName={shopName} />
       </div>
     );
   }
@@ -69,7 +67,7 @@ export default async function SellerDashboardLayout({
     authTrace('seller-layout', { action: 'suspended-screen', shopStatus });
     return (
       <div className="flex min-h-screen bg-muted/20">
-        <SellerSuspendedScreen shopName={shopName} />
+        <SellerShopStatusScreen initialStatus="suspended" shopName={shopName} />
       </div>
     );
   }

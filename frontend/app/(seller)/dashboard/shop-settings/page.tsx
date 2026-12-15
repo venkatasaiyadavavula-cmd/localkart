@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MapPin } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,19 +19,36 @@ import { WeeklyHoursEditor } from '@/components/shop/weekly-hours-editor';
 import { ShopOpenBadge } from '@/components/shop/shop-open-badge';
 import { DEFAULT_OPERATING_HOURS, type OperatingHours } from '@/types/shop-hours';
 import { shopSchema } from '@/lib/validators/shop.schema';
+import { getApiErrorMessage } from '@/lib/api/errors';
+import { toShopLocation } from '@/lib/shop-coordinates';
+import { LocationPicker } from '@/components/map/location-picker';
+import { SellerDocumentUploadField } from '@/components/forms/seller-document-upload';
+import { PRODUCT_IMAGE_ACCEPT } from '@/lib/utils/media';
 
 type ShopFormData = z.infer<typeof shopSchema>;
 
 export default function ShopSettingsPage() {
-  const { data: shop, isLoading, isError, refetch, updateShop, updateHours, isSavingHours } = useShop(undefined, { sellerShop: true });
+  const { data: shop, isLoading, isError, error, refetch, updateShop, updateHours, isSavingHours } = useShop(undefined, { sellerShop: true });
   const [isUpdating, setIsUpdating] = useState(false);
   const [operatingHours, setOperatingHours] = useState<OperatingHours>(DEFAULT_OPERATING_HOURS);
   const [hoursDirty, setHoursDirty] = useState(false);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const [location, setLocation] = useState<{ lat: number; lng: number } | undefined>();
+  const [locationDirty, setLocationDirty] = useState(false);
+  const [documentUploads, setDocumentUploads] = useState<Set<string>>(new Set());
+  const documentsUploading = documentUploads.size > 0;
+  const setDocumentUploading = (field: string, uploading: boolean) => setDocumentUploads((current) => {
+    const next = new Set(current);
+    if (uploading) next.add(field); else next.delete(field);
+    return next;
+  });
 
   const {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<ShopFormData>({
     resolver: zodResolver(shopSchema),
@@ -50,19 +67,30 @@ export default function ShopSettingsPage() {
         contactEmail: shop.contactEmail || '',
         deliveryCharge: shop.deliveryCharge,
         freeDeliveryAbove: shop.freeDeliveryAbove,
+        fssaiLicense: shop.fssaiLicense || '',
+        gstNumber: shop.gstNumber || '',
+        panCard: shop.panCard || '',
+        fssaiDocumentUrl: shop.fssaiDocumentUrl || '',
+        gstDocumentUrl: shop.gstDocumentUrl || '',
+        panDocumentUrl: shop.panDocumentUrl || '',
+        shopPhotoUrl: shop.shopPhotoUrl || '',
       });
+      setLocation(toShopLocation(shop.latitude, shop.longitude));
+      setLocationDirty(false);
       setOperatingHours(shop.operatingHours || DEFAULT_OPERATING_HOURS);
       setHoursDirty(false);
     }
   }, [shop, reset]);
 
   const onSubmit = async (data: ShopFormData) => {
+    if (documentsUploading) { toast.error('Please wait for your documents to finish uploading.'); return; }
     setIsUpdating(true);
     try {
-      await updateShop(data);
-      toast.success('Shop settings updated successfully');
-    } catch {
-      toast.error('Failed to update shop settings');
+      const updated = await updateShop({ ...data, ...(locationDirty && location ? { latitude: location.lat, longitude: location.lng } : {}) });
+      setLocationDirty(false);
+      toast.success(updated?.status === 'pending' ? 'Shop changes submitted for approval.' : 'Shop settings updated successfully');
+    } catch (failure) {
+      toast.error(getApiErrorMessage(failure, 'Failed to update shop settings. Please try again.'));
     } finally {
       setIsUpdating(false);
     }
@@ -73,8 +101,8 @@ export default function ShopSettingsPage() {
       await updateHours(operatingHours);
       setHoursDirty(false);
       toast.success('Operating hours saved');
-    } catch {
-      toast.error('Failed to save operating hours');
+    } catch (failure) {
+      toast.error(getApiErrorMessage(failure, 'Failed to save operating hours. Please try again.'));
     }
   };
 
@@ -101,7 +129,7 @@ export default function ShopSettingsPage() {
   }
 
   if (isError) {
-    return <ErrorState onRetry={() => refetch()} />;
+    return <ErrorState title="Could not load shop settings" message={getApiErrorMessage(error, 'Please retry loading your shop.')} onRetry={() => refetch()} />;
   }
 
   return (
@@ -187,6 +215,39 @@ export default function ShopSettingsPage() {
                     {errors.pincode && <p className="text-xs text-destructive">{errors.pincode.message}</p>}
                   </div>
                 </div>
+                <div className="space-y-2">
+                  <Label>Shop Location on Map</Label>
+                  <Button type="button" variant="outline" className="w-full" onClick={() => setShowLocationPicker(true)}>
+                    <MapPin className="mr-2 h-4 w-4" />{location ? 'Update Shop Pin' : 'Pin Your Shop Location'}
+                  </Button>
+                  {location ? <p className="text-xs text-muted-foreground">{location.lat.toFixed(5)}, {location.lng.toFixed(5)}</p> : null}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Documents (Optional)</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <SellerDocumentUploadField label="Shop photo" photoOnly accept={PRODUCT_IMAGE_ACCEPT} disabled={isUpdating} onUploadingChange={(uploading) => setDocumentUploading('photo', uploading)} value={watch('shopPhotoUrl') || undefined} onChange={(url) => setValue('shopPhotoUrl', url ?? '', { shouldDirty: true })} />
+                <div className="space-y-2">
+                  <Label htmlFor="fssaiLicense">FSSAI License number (optional)</Label>
+                  <Input id="fssaiLicense" {...register('fssaiLicense')} />
+                </div>
+                <SellerDocumentUploadField label="FSSAI certificate (optional)" disabled={isUpdating} onUploadingChange={(uploading) => setDocumentUploading('fssai', uploading)} value={watch('fssaiDocumentUrl') || undefined} onChange={(url) => setValue('fssaiDocumentUrl', url ?? '', { shouldDirty: true })} />
+                <div className="space-y-2">
+                  <Label htmlFor="gstNumber">GST number (optional)</Label>
+                  <Input id="gstNumber" {...register('gstNumber')} />
+                  {errors.gstNumber && <p className="text-xs text-destructive">{errors.gstNumber.message}</p>}
+                </div>
+                <SellerDocumentUploadField label="GST certificate (optional)" disabled={isUpdating} onUploadingChange={(uploading) => setDocumentUploading('gst', uploading)} value={watch('gstDocumentUrl') || undefined} onChange={(url) => setValue('gstDocumentUrl', url ?? '', { shouldDirty: true })} />
+                <div className="space-y-2">
+                  <Label htmlFor="panCard">PAN (optional)</Label>
+                  <Input id="panCard" {...register('panCard')} />
+                  {errors.panCard && <p className="text-xs text-destructive">{errors.panCard.message}</p>}
+                </div>
+                <SellerDocumentUploadField label="PAN card scan (optional)" disabled={isUpdating} onUploadingChange={(uploading) => setDocumentUploading('pan', uploading)} value={watch('panDocumentUrl') || undefined} onChange={(url) => setValue('panDocumentUrl', url ?? '', { shouldDirty: true })} />
               </CardContent>
             </Card>
 
@@ -241,7 +302,7 @@ export default function ShopSettingsPage() {
                 <CardTitle>Save Changes</CardTitle>
               </CardHeader>
               <CardContent>
-                <Button type="submit" className="w-full" disabled={!isDirty || isUpdating}>
+                <Button type="submit" className="w-full" disabled={(!isDirty && !locationDirty) || isUpdating || documentsUploading}>
                   {isUpdating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                   Save Profile
                 </Button>
@@ -250,6 +311,7 @@ export default function ShopSettingsPage() {
           </div>
         </div>
       </form>
+      {showLocationPicker && <LocationPicker open={showLocationPicker} onClose={() => setShowLocationPicker(false)} onSelect={(lat, lng) => { setLocation({ lat, lng }); setLocationDirty(true); setShowLocationPicker(false); }} defaultLocation={location} title="Select Shop Location" searchCity={watch('city')} searchState={watch('state')} requireSelection />}
     </div>
   );
 }

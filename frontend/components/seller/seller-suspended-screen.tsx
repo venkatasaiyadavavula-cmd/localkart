@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SellerSupportContact } from '@/components/seller/seller-support-contact';
 
-export function SellerSuspendedScreen({ shopName }: { shopName?: string }) {
+export function SellerSuspendedScreen({ shopName, statusControls }: { shopName?: string; statusControls?: React.ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
       <Card className="w-full max-w-lg border-orange-200 shadow-lg">
@@ -29,6 +29,7 @@ export function SellerSuspendedScreen({ shopName }: { shopName?: string }) {
             You cannot access the seller dashboard or accept orders until your shop is reactivated.
             Your shop has been suspended — contact support to appeal.
           </p>
+          {statusControls}
           <SellerSupportContact />
           <Button variant="outline" asChild className="w-full">
             <Link href="/">Return to homepage</Link>

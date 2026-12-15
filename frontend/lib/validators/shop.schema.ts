@@ -28,8 +28,12 @@ export const shopSchema = z.object({
   deliveryCharge: z.coerce.number().min(0).default(0),
   freeDeliveryAbove: z.coerce.number().min(0).default(0),
   fssaiLicense: z.string().optional(),
-  gstNumber: z.string().regex(/^[0-9A-Z]{15}$/, 'Invalid GST number').optional(),
-  panCard: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Invalid PAN number').optional(),
+  gstNumber: z.string().regex(/^[0-9A-Z]{15}$/, 'Invalid GST number').optional().or(z.literal('')),
+  panCard: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Invalid PAN number').optional().or(z.literal('')),
+  fssaiDocumentUrl: z.string().url().optional().or(z.literal('')),
+  gstDocumentUrl: z.string().url().optional().or(z.literal('')),
+  panDocumentUrl: z.string().url().optional().or(z.literal('')),
+  shopPhotoUrl: z.string().url().optional().or(z.literal('')),
 });
 
 /** Seller onboarding — shop fields without hours/delivery tuning. */
@@ -39,7 +43,8 @@ export const shopOnboardingSchema = shopSchema.omit({
   deliveryCharge: true,
   freeDeliveryAbove: true,
 }).extend({
-  gstNumber: z.string().optional(),
+  fssaiLicense: z.string().regex(/^\d{14}$/, 'Enter a 14-digit FSSAI number').optional().or(z.literal('')),
+  gstNumber: z.string().regex(/^[0-9A-Z]{15}$/, 'Invalid GST number').optional().or(z.literal('')),
   panCard: z.string().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'Invalid PAN number').optional().or(z.literal('')),
   fssaiDocumentUrl: z.string().url().optional().or(z.literal('')),
   gstDocumentUrl: z.string().url().optional().or(z.literal('')),

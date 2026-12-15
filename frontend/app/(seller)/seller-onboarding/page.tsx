@@ -17,6 +17,8 @@ import { useCreateShop } from '@/hooks/use-create-shop';
 import { LocationPicker } from '@/components/map/location-picker';
 import { Progress } from '@/components/ui/progress';
 import { SellerDocumentUploadField } from '@/components/forms/seller-document-upload';
+import { getApiErrorMessage } from '@/lib/api/errors';
+import { PRODUCT_IMAGE_ACCEPT } from '@/lib/utils/media';
 
 type ShopFormData = ShopOnboardingFormValues;
 
@@ -27,6 +29,13 @@ export default function SellerOnboardingPage() {
   const [currentStep, setCurrentStep] = useState(0);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [documentUploads, setDocumentUploads] = useState<Set<string>>(new Set());
+  const documentsUploading = documentUploads.size > 0;
+  const setDocumentUploading = (field: string, uploading: boolean) => setDocumentUploads((current) => {
+    const next = new Set(current);
+    if (uploading) next.add(field); else next.delete(field);
+    return next;
+  });
 
   const {
     register,
@@ -45,16 +54,24 @@ export default function SellerOnboardingPage() {
 
   const watchAddress = watch();
 
-  const handleNext = async () => {
+  const handleNext = async (event?: React.MouseEvent<HTMLButtonElement>) => {
+    event?.preventDefault();
     let fieldsToValidate: (keyof ShopFormData)[] = [];
     if (currentStep === 0) {
-      fieldsToValidate = ['name', 'contactPhone'];
+      fieldsToValidate = ['name', 'contactPhone', 'contactEmail'];
     } else if (currentStep === 1) {
       fieldsToValidate = ['address', 'city', 'state', 'pincode'];
+    } else if (currentStep === 2) {
+      fieldsToValidate = ['fssaiLicense', 'gstNumber', 'panCard'];
     }
 
     const isValid = await trigger(fieldsToValidate);
     if (!isValid) return;
+
+    if (currentStep === 2 && documentsUploading) {
+      toast.error('Please wait for your documents to finish uploading.');
+      return;
+    }
 
     if (currentStep === 1 && !location) {
       toast.error('Please pin your shop location on the map before continuing');
@@ -69,6 +86,11 @@ export default function SellerOnboardingPage() {
   };
 
   const onSubmit = async (data: ShopFormData) => {
+    if (currentStep !== steps.length - 1) return;
+    if (documentsUploading) {
+      toast.error('Please wait for your documents to finish uploading.');
+      return;
+    }
     if (!location) {
       toast.error('Please select your shop location on the map');
       return;
@@ -80,8 +102,8 @@ export default function SellerOnboardingPage() {
         latitude: location.lat,
         longitude: location.lng,
       });
-    } catch {
-      // apiClient interceptor already surfaces the backend error message
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Could not submit your shop. Please try again.'));
     }
   };
 
@@ -166,6 +188,7 @@ export default function SellerOnboardingPage() {
                         <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input id="contactEmail" type="email" className="pl-10" {...register('contactEmail')} />
                       </div>
+                      {errors.contactEmail && <p className="text-xs text-destructive">{errors.contactEmail.message}</p>}
                     </div>
                   </div>
                 </motion.div>
@@ -189,10 +212,12 @@ export default function SellerOnboardingPage() {
                     <div className="space-y-2">
                       <Label htmlFor="city">City</Label>
                       <Input id="city" {...register('city')} />
+                      {errors.city && <p className="text-xs text-destructive">{errors.city.message}</p>}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="state">State</Label>
                       <Input id="state" {...register('state')} />
+                      {errors.state && <p className="text-xs text-destructive">{errors.state.message}</p>}
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="pincode">Pincode *</Label>
@@ -229,6 +254,9 @@ export default function SellerOnboardingPage() {
                 >
                   <SellerDocumentUploadField
                     label="Shop photo"
+                    photoOnly
+                    accept={PRODUCT_IMAGE_ACCEPT}
+                    onUploadingChange={(uploading) => setDocumentUploading('photo', uploading)}
                     hint="A clear photo of your storefront helps customers recognize your shop."
                     value={watch('shopPhotoUrl') || undefined}
                     onChange={(url) => setValue('shopPhotoUrl', url ?? '')}
@@ -237,9 +265,11 @@ export default function SellerOnboardingPage() {
                   <div className="space-y-2">
                     <Label htmlFor="fssaiLicense">FSSAI License number (optional)</Label>
                     <Input id="fssaiLicense" placeholder="14-digit FSSAI number" {...register('fssaiLicense')} />
+                    {errors.fssaiLicense && <p className="text-xs text-destructive">{errors.fssaiLicense.message}</p>}
                   </div>
                   <SellerDocumentUploadField
                     label="FSSAI certificate (optional)"
+                    onUploadingChange={(uploading) => setDocumentUploading('fssai', uploading)}
                     hint="Upload your FSSAI registration certificate if you sell food products."
                     value={watch('fssaiDocumentUrl') || undefined}
                     onChange={(url) => setValue('fssaiDocumentUrl', url ?? '')}
@@ -252,6 +282,7 @@ export default function SellerOnboardingPage() {
                   </div>
                   <SellerDocumentUploadField
                     label="GST certificate (optional)"
+                    onUploadingChange={(uploading) => setDocumentUploading('gst', uploading)}
                     value={watch('gstDocumentUrl') || undefined}
                     onChange={(url) => setValue('gstDocumentUrl', url ?? '')}
                   />
@@ -263,6 +294,7 @@ export default function SellerOnboardingPage() {
                   </div>
                   <SellerDocumentUploadField
                     label="PAN card scan (optional)"
+                    onUploadingChange={(uploading) => setDocumentUploading('pan', uploading)}
                     value={watch('panDocumentUrl') || undefined}
                     onChange={(url) => setValue('panDocumentUrl', url ?? '')}
                   />
@@ -294,10 +326,16 @@ export default function SellerOnboardingPage() {
                         <CheckCircle className="mr-1 inline h-4 w-4" /> Location verified
                       </p>
                     )}
+                    {watchAddress.fssaiLicense && (
+                      <p className="text-sm text-muted-foreground">FSSAI: {watchAddress.fssaiLicense}</p>
+                    )}
                     {watchAddress.gstNumber && (
                       <p className="text-sm text-muted-foreground">GST: {watchAddress.gstNumber}</p>
                     )}
-                    {(watch('shopPhotoUrl') || watch('fssaiDocumentUrl') || watch('gstDocumentUrl')) && (
+                    {watchAddress.panCard && (
+                      <p className="text-sm text-muted-foreground">PAN: {watchAddress.panCard}</p>
+                    )}
+                    {(watch('shopPhotoUrl') || watch('fssaiDocumentUrl') || watch('gstDocumentUrl') || watch('panDocumentUrl')) && (
                       <p className="mt-2 text-sm text-green-600">
                         <CheckCircle className="mr-1 inline h-4 w-4" /> Documents attached
                       </p>
@@ -317,12 +355,12 @@ export default function SellerOnboardingPage() {
                   </Button>
                 )}
                 {currentStep < steps.length - 1 ? (
-                  <Button type="button" className="ml-auto" onClick={handleNext}>
+                  <Button key="next" type="button" className="ml-auto" onClick={handleNext} disabled={documentsUploading}>
                     Next
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Button>
                 ) : (
-                  <Button type="submit" className="ml-auto" disabled={isLoading}>
+                  <Button key="submit" type="submit" className="ml-auto" disabled={isLoading || documentsUploading}>
                     {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                     Submit for Approval
                   </Button>
@@ -342,7 +380,11 @@ export default function SellerOnboardingPage() {
             setLocation({ lat, lng });
             setShowLocationPicker(false);
           }}
-          defaultLocation={location || { lat: 14.4673, lng: 78.8242 }}
+          defaultLocation={location || undefined}
+          title="Select Shop Location"
+          searchCity={watch('city')}
+          searchState={watch('state')}
+          requireSelection
         />
       )}
     </div>

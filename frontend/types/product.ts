@@ -96,6 +96,13 @@ export interface Shop {
   statusMessage?: string;
   deliveryCharge: number;
   freeDeliveryAbove: number;
+  fssaiLicense?: string;
+  gstNumber?: string;
+  panCard?: string;
+  fssaiDocumentUrl?: string;
+  gstDocumentUrl?: string;
+  panDocumentUrl?: string;
+  shopPhotoUrl?: string;
   distance?: number;
   ownerId: string;
   createdAt: string;

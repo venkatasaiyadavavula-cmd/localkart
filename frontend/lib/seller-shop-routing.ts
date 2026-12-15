@@ -8,6 +8,8 @@ const VALID_STATUSES = new Set<SellerShopStatus>([
 ]);
 
 export interface SellerShopUser {
+  id?: string;
+  role?: string;
   shopId?: string;
   shopName?: string | null;
   shopStatus?: string | null;
@@ -39,15 +41,15 @@ export function normalizeSellerShopStatus(
 export function resolveSellerShopContext(
   user: SellerShopUser | null | undefined,
 ): SellerShopContext {
-  const shopId = user?.shopId ?? user?.shop?.id;
-  const hasShop = !!shopId;
+  const shopId = user?.shop?.id || user?.shopId;
+  const hasShop = !!shopId || !!user?.shop;
 
   return {
     hasShop,
     shopId,
-    shopName: user?.shopName ?? user?.shop?.name ?? undefined,
+    shopName: user?.shop?.name ?? user?.shopName ?? undefined,
     shopStatus: normalizeSellerShopStatus(
-      user?.shopStatus ?? user?.shop?.status ?? null,
+      user?.shop?.status ?? user?.shopStatus ?? null,
     ),
     submittedAt: user?.shop?.createdAt ?? null,
   };

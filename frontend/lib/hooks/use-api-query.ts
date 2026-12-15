@@ -10,6 +10,7 @@ type ApiQueryOptions<T> = Omit<
 type UseApiQueryOptions<T> = ApiQueryOptions<T> & {
   /** When true, HTTP 404 returns null instead of throwing (for detail pages). */
   notFoundAsNull?: boolean;
+  skipErrorToast?: boolean;
 };
 
 /** Typed GET query against the LocalKart API. */
@@ -18,7 +19,7 @@ export function useApiQuery<T>(
   url: string,
   options?: UseApiQueryOptions<T>,
 ) {
-  const { notFoundAsNull = false, ...queryOptions } = options ?? {};
+  const { notFoundAsNull = false, skipErrorToast = false, ...queryOptions } = options ?? {};
 
   return useQuery<T | null>({
     queryKey,
@@ -26,7 +27,7 @@ export function useApiQuery<T>(
       if (notFoundAsNull) {
         return fetchApiDataOrNull<T>(url);
       }
-      const { data } = await apiClient.get(url);
+      const { data } = await apiClient.get(url, skipErrorToast ? { skipErrorToast: true } : undefined);
       return unwrapApiData<T>(data);
     },
     ...queryOptions,

@@ -21,7 +21,10 @@ import { ErrorState } from '@/components/ui/error-state';
 import { useSellerProducts } from '@/hooks/use-seller-products';
 import { useUpdateProduct } from '@/hooks/use-update-product';
 import { cn } from '@/lib/utils';
-import { uploadMediaFiles } from '@/lib/utils/media';
+import { selectMediaFiles } from '@/lib/utils/media';
+import { useMediaUpload } from '@/hooks/use-media-upload';
+import { MediaUploadProgress } from '@/components/forms/media-upload-progress';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import type { Product } from '@/types/product';
 
 export function SellerProductVideosPanel({
@@ -38,10 +41,12 @@ export function SellerProductVideosPanel({
   const [newVideoUrls, setNewVideoUrls] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const { updateProduct } = useUpdateProduct();
+  const videoUpload = useMediaUpload('video');
   const {
     data: products = [],
     isLoading: productsLoading,
     isError: productsError,
+    error: productsLoadError,
     refetch: refetchProducts,
   } = useSellerProducts({ limit: 100 });
 
@@ -54,6 +59,7 @@ export function SellerProductVideosPanel({
 
   const resetNewUploads = () => {
     newVideoUrls.forEach((url) => URL.revokeObjectURL(url));
+    newVideos.forEach(videoUpload.forget);
     setNewVideos([]);
     setNewVideoUrls([]);
   };
@@ -66,7 +72,10 @@ export function SellerProductVideosPanel({
   };
 
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const selection = selectMediaFiles(Array.from(e.target.files || []), 'video');
+    e.target.value = '';
+    if (selection.errors.length) toast.error(selection.errors.join('; '));
+    const files = selection.files;
     const total = existingVideos.length + newVideos.length + files.length;
     if (total > MAX_VIDEOS_DEFAULT) {
       toast.error(`Maximum ${MAX_VIDEOS_DEFAULT} videos allowed`);
@@ -74,7 +83,6 @@ export function SellerProductVideosPanel({
     }
     setNewVideos((prev) => [...prev, ...files]);
     setNewVideoUrls((prev) => [...prev, ...files.map((f) => URL.createObjectURL(f))]);
-    e.target.value = '';
   };
 
   const removeExistingVideo = (index: number) => {
@@ -83,6 +91,7 @@ export function SellerProductVideosPanel({
 
   const removeNewVideo = (index: number) => {
     URL.revokeObjectURL(newVideoUrls[index]);
+    videoUpload.forget(newVideos[index]);
     setNewVideos((prev) => prev.filter((_, i) => i !== index));
     setNewVideoUrls((prev) => prev.filter((_, i) => i !== index));
   };
@@ -98,11 +107,12 @@ export function SellerProductVideosPanel({
       return;
     }
 
+    if (isSaving || videoUpload.isUploading) return;
     setIsSaving(true);
     try {
       let uploaded: string[] = [];
       if (newVideos.length > 0) {
-        uploaded = await uploadMediaFiles(newVideos);
+        uploaded = await videoUpload.upload(newVideos);
       }
 
       const allVideos = [...existingVideos, ...uploaded];
@@ -115,8 +125,8 @@ export function SellerProductVideosPanel({
       setExistingVideos(allVideos);
       resetNewUploads();
       onSavedSuccessfully?.();
-    } catch {
-      toast.error('Video upload failed. Use mp4, mov, or webm and try again.');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Could not save product videos. Please try again.'));
     } finally {
       setIsSaving(false);
     }
@@ -136,7 +146,7 @@ export function SellerProductVideosPanel({
       </CardHeader>
       <CardContent className="space-y-4">
         {productsError ? (
-          <ErrorState title="Could not load products" onRetry={() => refetchProducts()} />
+          <ErrorState title="Could not load products" message={getApiErrorMessage(productsLoadError, 'Please retry loading your products.')} onRetry={() => refetchProducts()} />
         ) : productsLoading ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -144,7 +154,7 @@ export function SellerProductVideosPanel({
           </div>
         ) : (
           <>
-            <Select value={productId} onValueChange={onSelectProduct}>
+            <Select value={productId} onValueChange={onSelectProduct} disabled={isSaving || videoUpload.isUploading}>
               <SelectTrigger className="rounded-xl">
                 <SelectValue placeholder="Select approved product..." />
               </SelectTrigger>
@@ -167,15 +177,17 @@ export function SellerProductVideosPanel({
                   onUpload={handleVideoUpload}
                   onRemoveExisting={removeExistingVideo}
                   onRemoveNew={removeNewVideo}
+                  disabled={isSaving || videoUpload.isUploading}
                 />
+                <MediaUploadProgress progress={videoUpload.progress} error={videoUpload.error} label="Videos" />
                 <Button
                   type="button"
                   onClick={handleSave}
-                  disabled={!hasChanges || isSaving}
+                  disabled={!hasChanges || isSaving || videoUpload.isUploading}
                   className="w-full rounded-xl bg-violet-600 font-bold hover:bg-violet-700"
                 >
                   {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  Save videos to product
+                  {videoUpload.isUploading ? 'Uploading videos…' : 'Save videos to product'}
                 </Button>
               </>
             ) : (

@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Logger,
   ForbiddenException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -15,6 +16,7 @@ import { Product } from '../../core/entities/product.entity';
 import { UserRole } from '../../core/entities/user.entity';
 import { Subscription, SubscriptionPlan, SubscriptionStatus } from '../../core/entities/subscription.entity';
 import { VideoUploadCharge } from '../../core/entities/video-upload-charge.entity';
+import { generalUploadExtension } from './upload-file.util';
 
 // ✅ Plan limits
 const VIDEO_PLAN_LIMITS: Record<SubscriptionPlan, number> = {
@@ -55,11 +57,16 @@ export class MediaService {
   async uploadFile(userId: string, file: Express.Multer.File, type?: string) {
     if (!file) throw new BadRequestException('No file provided');
 
-    const extension = file.originalname.split('.').pop()?.toLowerCase() || 'jpg';
+    const extension = generalUploadExtension(file.originalname, file.mimetype);
     const folder    = type === 'avatar' ? 'avatars' : 'uploads';
     const key       = `${folder}/${userId}/${uuidv4()}.${extension}`;
 
-    const uploadUrl = await getSignedUploadUrl(key, file.mimetype);
+    let uploadUrl: string;
+    try {
+      uploadUrl = await getSignedUploadUrl(key, file.mimetype);
+    } catch {
+      throw new ServiceUnavailableException('Could not prepare file storage. Please try again.');
+    }
 
     return {
       uploadUrl,
@@ -127,11 +134,15 @@ export class MediaService {
     let uploadUrl: string | undefined;
     let uploadedByServer = false;
 
-    if (file.buffer?.length) {
-      await putObjectBuffer(key, file.buffer, contentType);
-      uploadedByServer = true;
-    } else {
-      uploadUrl = await getSignedUploadUrl(key, contentType);
+    try {
+      if (file.buffer?.length) {
+        await putObjectBuffer(key, file.buffer, contentType);
+        uploadedByServer = true;
+      } else {
+        uploadUrl = await getSignedUploadUrl(key, contentType);
+      }
+    } catch {
+      throw new ServiceUnavailableException('Could not save the video to file storage. Please try again.');
     }
 
     if (chargeAmount > 0) {

@@ -40,10 +40,10 @@ test('Capacitor is pinned and only the production site and API are allowed', () 
 test('Android targets 36, supports 24 and preserves the Play update identity', () => {
   assert.match(gradle, /namespace = "store\.localkart\.twa"/);
   assert.match(gradle, /applicationId "store\.localkart\.twa"/);
-  assert.match(gradle, /versionCode 5\b/);
-  assert.match(gradle, /versionName "1\.0\.4"/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.0.4');
-  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.0.4');
+  assert.match(gradle, /versionCode 6\b/);
+  assert.match(gradle, /versionName "1\.0\.5"/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.0.5');
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version, '1.0.5');
   assert.match(variables, /minSdkVersion = 24/);
   assert.match(variables, /compileSdkVersion = 36/);
   assert.match(variables, /targetSdkVersion = 36/);
@@ -60,6 +60,9 @@ test('manifest includes native camera, geolocation and capture visibility', () =
   assert.match(manifest, /androidx\.core\.content\.FileProvider/);
   assert.match(manifest, /\$\{applicationId\}\.fileprovider/);
   assert.match(read('android/app/src/main/res/xml/file_paths.xml'), /external-files-path name="my_images" path="Pictures\/"/);
+  assert.match(read('android/app/src/main/res/xml/file_paths.xml'), /external-files-path name="my_videos" path="Movies\/"/);
+  assert.doesNotMatch(manifest, /<uses-permission[^>]*android\.permission\.(?:READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_EXTERNAL_STORAGE)/);
+  assert.match(manifest, /ACTION_GET_CONTENT grants per-file access/);
 });
 
 test('native Back, popups, external links and system bars are wired', () => {
@@ -92,6 +95,21 @@ test('Android location services off are surfaced separately from permission deni
   assert.match(main, /manager\.isProviderEnabled\(LocationManager\.GPS_PROVIDER\)/);
   assert.match(main, /manager\.isProviderEnabled\(LocationManager\.NETWORK_PROVIDER\)/);
   assert.match(read('android/app/src/main/res/values/strings.xml'), /name="location_services_off"[^>]*>Device location is off/);
+});
+
+test('native media capture handles permission denial and empty camera results safely', () => {
+  assert.match(main, /new ActivityResultContracts\.RequestPermission\(\)/);
+  assert.match(main, /new ActivityResultContracts\.StartActivityForResult\(\)/);
+  assert.match(main, /MediaStore\.ACTION_VIDEO_CAPTURE/);
+  assert.match(main, /MediaStore\.EXTRA_OUTPUT/);
+  assert.match(main, /ClipData\.newRawUri/);
+  assert.match(main, /ShellMediaCapture\.result\(result\.getResultCode\(\), outputHasData, returned != null\)/);
+  assert.match(main, /Intent\.ACTION_GET_CONTENT/);
+  assert.match(main, /Intent\.CATEGORY_OPENABLE/);
+  assert.match(main, /Intent\.FLAG_GRANT_READ_URI_PERMISSION/);
+  assert.match(main, /Intent\.EXTRA_ALLOW_MULTIPLE/);
+  assert.match(main, /getMimeTypeFromExtension/);
+  assert.match(read('android/app/src/main/res/values/strings.xml'), /Camera permission denied/);
 });
 
 test('native splash is white and has no logo, including Android 12+', () => {

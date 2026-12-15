@@ -10,6 +10,9 @@ import {
 import { toast } from 'sonner';
 import { unwrapApiData } from '@/lib/utils';
 import { apiClient } from '@/lib/api/client';
+import { getApiErrorMessage } from '@/lib/api/errors';
+import { MAX_BULK_BYTES } from '@/lib/utils/media';
+import { ErrorState } from '@/components/ui/error-state';
 
 interface BulkUploadResult {
   total:   number;
@@ -37,20 +40,26 @@ export default function BulkUploadPage() {
   const [dragOver, setDragOver] = useState(false);
   const [result,   setResult]   = useState<BulkUploadResult | null>(null);
   const [fileName, setFileName] = useState('');
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
 
-  const { data: planInfo } = useQuery<PlanInfo>({
+  const { data: planInfo, isError: planError, error: planLoadError, refetch: refetchPlan } = useQuery<PlanInfo>({
     queryKey: ['plan-info'],
     queryFn: async () => {
-      const { data } = await apiClient.get('/catalog/seller/product-limit');
+      const { data } = await apiClient.get('/catalog/seller/product-limit', { skipErrorToast: true });
       return unwrapApiData<PlanInfo>(data);
     },
   });
 
   const uploadMutation = useMutation({
+    retry: false,
     mutationFn: async (file: File) => {
       const form = new FormData();
       form.append('file', file);
-      const { data } = await apiClient.post('/catalog/seller/bulk-upload', form);
+      setUploadPercent(0);
+      const { data } = await apiClient.post('/catalog/seller/bulk-upload', form, {
+        timeout: 120_000, skipErrorToast: true,
+        onUploadProgress: (event) => { if (event.total) setUploadPercent(Math.min(100, Math.round(event.loaded / event.total * 100))); },
+      });
       return unwrapApiData<BulkUploadResult>(data);
     },
     onSuccess: (data) => {
@@ -62,17 +71,22 @@ export default function BulkUploadPage() {
       }
       if (data.skipped > 0) toast.warning(`⚠️ ${data.skipped} rows skipped`);
     },
-    onError: (err: any) => {
-      toast.error(err?.response?.data?.message ?? 'Upload failed');
+    onError: (err: unknown) => {
+      toast.error(getApiErrorMessage(err, 'Could not upload the spreadsheet. Please try again.', 'bulk'));
     },
   });
 
   const handleFile = (file: File) => {
-    if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
+    if (uploadMutation.isPending) return;
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
       toast.error('Only Excel files (.xlsx / .xls) allowed');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size === 0) {
+      toast.error('The selected spreadsheet is empty. Choose another file.');
+      return;
+    }
+    if (file.size > MAX_BULK_BYTES) {
       toast.error('File too large — max 5MB');
       return;
     }
@@ -91,7 +105,7 @@ export default function BulkUploadPage() {
   const downloadTemplate = async () => {
     try {
       const res = await apiClient.get('/catalog/seller/bulk-upload/template', {
-        responseType: 'blob',
+        responseType: 'blob', skipErrorToast: true,
       });
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a');
@@ -100,12 +114,12 @@ export default function BulkUploadPage() {
       a.click();
       URL.revokeObjectURL(url);
       toast.success('Template downloaded!');
-    } catch {
-      toast.error('Failed to download template. Please try again.');
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to download template. Please try again.'));
     }
   };
 
-  const planCfg  = PLAN_COLORS[planInfo?.plan ?? 'starter'];
+  const planCfg  = PLAN_COLORS[planInfo?.plan ?? 'starter'] ?? PLAN_COLORS.starter;
   const usedPct  = planInfo ? Math.min((planInfo.used / planInfo.limit) * 100, 100) : 0;
   const isLoading = uploadMutation.isPending;
 
@@ -126,6 +140,8 @@ export default function BulkUploadPage() {
           <p className="text-xs text-gray-400 mt-0.5">Upload Excel file — add 100s of products at once</p>
         </div>
       </div>
+
+      {planError && <ErrorState compact title={getApiErrorMessage(planLoadError, 'Could not load your product quota.')} onRetry={() => refetchPlan()} />}
 
       {/* Plan quota card */}
       {planInfo && (
@@ -255,7 +271,7 @@ export default function BulkUploadPage() {
               </div>
               <div className="text-center">
                 <p className="text-sm font-extrabold text-indigo-600">Uploading {fileName}...</p>
-                <p className="text-xs text-gray-400 mt-0.5">Processing your products</p>
+                <p className="text-xs text-gray-400 mt-0.5">{uploadPercent === 100 ? 'Processing your products…' : `Uploading ${uploadPercent ?? 0}%`}</p>
               </div>
             </>
           ) : (
@@ -274,9 +290,11 @@ export default function BulkUploadPage() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".xlsx,.xls"
+            aria-label="Upload Excel spreadsheet"
+            accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            disabled={uploadMutation.isPending}
             className="hidden"
-            onChange={(e) => { if (e.target.files?.[0]) handleFile(e.target.files[0]); }}
+            onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) handleFile(file); }}
           />
         </div>
       </div>

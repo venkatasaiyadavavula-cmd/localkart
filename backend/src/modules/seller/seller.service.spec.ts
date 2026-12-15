@@ -93,6 +93,21 @@ describe('SellerService shop location', () => {
     expect(execute).toHaveBeenCalled();
   });
 
+  it('does not reapprove an unchanged or minor shop edit', async () => {
+    shopRepository.findOne.mockResolvedValue({ ...profile, id: 'shop-1', status: ShopStatus.APPROVED });
+    const result = await service.updateShop('owner-1', { ...profile, description: 'Updated description' } as any);
+    expect(result.status).toBe(ShopStatus.APPROVED);
+  });
+
+  it('resets an approved shop only for significant changes and never unsuspends it', async () => {
+    shopRepository.findOne.mockResolvedValue({ ...profile, id: 'shop-1', status: ShopStatus.APPROVED });
+    const changed = await service.updateShop('owner-1', { ...profile, address: '456 Different Street' } as any);
+    expect(changed.status).toBe(ShopStatus.PENDING);
+    shopRepository.findOne.mockResolvedValue({ ...profile, id: 'shop-1', status: ShopStatus.SUSPENDED });
+    const suspended = await service.updateShop('owner-1', { ...profile, address: '456 Different Street' } as any);
+    expect(suspended.status).toBe(ShopStatus.SUSPENDED);
+  });
+
   it('createShop appends numeric suffix when base slug is taken', async () => {
     shopRepository.findOne
       .mockResolvedValueOnce(null) // no existing shop for owner

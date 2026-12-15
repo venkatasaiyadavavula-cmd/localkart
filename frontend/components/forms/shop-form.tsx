@@ -37,6 +37,7 @@ export function ShopForm({
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<ShopFormData>({
     resolver: zodResolver(shopSchema),
@@ -204,7 +205,11 @@ export function ShopForm({
             setLocation({ lat, lng });
             setShowLocationPicker(false);
           }}
-          defaultLocation={location || { lat: 14.4673, lng: 78.8242 }}
+          defaultLocation={location || undefined}
+          title="Select Shop Location"
+          searchCity={watch('city')}
+          searchState={watch('state')}
+          requireSelection
         />
       )}
     </>

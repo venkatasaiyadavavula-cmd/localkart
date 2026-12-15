@@ -5,8 +5,9 @@ export function useCreateProduct() {
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
+    retry: false,
     mutationFn: async (payload: Record<string, unknown>) => {
-      const { data } = await apiClient.post('/catalog/seller/products', payload);
+      const { data } = await apiClient.post('/catalog/seller/products', payload, { skipErrorToast: true });
       return data.data;
     },
     onSuccess: () => {

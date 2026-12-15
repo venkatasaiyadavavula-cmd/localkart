@@ -20,9 +20,11 @@ export type MulterFileFilterPayload = {
 };
 
 export function normalizeVideoMime(mimetype: string, filename: string): string | null {
-  if (ALLOWED_VIDEO_MIMES.has(mimetype)) {
-    return mimetype;
-  }
+  const mime = (mimetype || '').toLowerCase().split(';', 1)[0].trim();
+  if (mime === 'video/x-m4v') return 'video/mp4';
+  if (mime === 'video/avi' || mime === 'video/msvideo') return 'video/x-msvideo';
+  if (ALLOWED_VIDEO_MIMES.has(mime)) return mime;
+  if (mime && mime !== 'application/octet-stream' && mime !== 'binary/octet-stream' && !mime.startsWith('video/')) return null;
 
   const ext = filename.split('.').pop()?.toLowerCase();
   if (!ext) return null;
@@ -35,7 +37,7 @@ export function acceptVideoUpload(
 ): void {
   const normalized = normalizeVideoMime(file.mimetype, file.originalname);
   if (!normalized) {
-    cb(new Error('Only video files allowed (mp4, mov, avi, webm)'), false);
+    cb(new Error('Unsupported video format. Use MP4, M4V, MOV, AVI or WebM.'), false);
     return;
   }
   file.mimetype = normalized;

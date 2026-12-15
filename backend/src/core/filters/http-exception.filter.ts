@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { uploadSizeMessage } from '../utils/upload-limits';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -28,6 +29,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       message = 'Internal server error';
       this.logger.error(exception);
+    }
+
+    if (status === HttpStatus.PAYLOAD_TOO_LARGE) {
+      const detail = typeof message === 'object' && message !== null && 'message' in message ? (message as { message: unknown }).message : message;
+      if (detail === 'File too large') message = uploadSizeMessage(request.path) ?? message;
     }
 
     const isProduction = process.env.NODE_ENV === 'production';

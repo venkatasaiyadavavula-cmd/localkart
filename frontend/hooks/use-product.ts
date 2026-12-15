@@ -14,6 +14,6 @@ export function useSellerProduct(productId: string) {
   return useApiQuery<Product>(
     ['seller-product', productId],
     `/catalog/seller/products/${productId}`,
-    { enabled: !!productId },
+    { enabled: !!productId, retry: false, skipErrorToast: true },
   );
 }
