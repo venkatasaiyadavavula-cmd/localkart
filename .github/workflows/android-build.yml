@@ -107,9 +107,32 @@ jobs:
             if grep -Eiq 'keystore (was tampered|password)|Invalid keystore|Cannot recover key|UnrecoverableKeyException|Failed to read key|Failed to load signer|No key with alias|Alias .* does not exist|:app:(validateSigningRelease|signReleaseBundle|packageRelease|signRelease) FAILED' "$log"; then
               echo '::error::Gradle could not complete release signing; check the keystore format, passwords and alias without printing them.'
             fi
-            if grep -Eiq 'Android resource linking failed|AAPT:|resource .* not found|Compilation failed|error: |Cannot find symbol|package .* does not exist' "$log"; then
-              echo '::error::Gradle reported an Android resource or Java compilation error.'
+            if grep -Eiq 'Android resource linking failed|AAPT:|resource .* not found' "$log"; then
+              echo '::error::Android resource linking or processing failed.'
             fi
+            if grep -Eiq 'Compilation failed|error: |Cannot find symbol|package .* does not exist' "$log"; then
+              echo '::error::Gradle reported a Java compilation error.'
+            fi
+            if grep -Eiq 'cannot find symbol' "$log"; then
+              echo '::error::Java could not find a referenced symbol.'
+            fi
+            if grep -Eiq 'does not override abstract method|is not abstract and does not override' "$log"; then
+              echo '::error::Java reported a missing abstract method implementation.'
+            fi
+            if grep -Eiq 'method .* cannot be applied|incompatible types|no suitable method found|no suitable constructor found' "$log"; then
+              echo '::error::Java reported a method or type mismatch.'
+            fi
+            if grep -Eiq 'package .* does not exist|cannot access' "$log"; then
+              echo '::error::Java could not access a referenced package or class.'
+            fi
+            for task in ':app:compileDebugJavaWithJavac' ':app:compileReleaseJavaWithJavac' ':app:processDebugResources' ':app:processReleaseResources' ':app:mergeDebugResources' ':app:mergeReleaseResources' ':app:generateDebugRFile' ':app:generateReleaseRFile' ':app:lintVitalAnalyzeRelease' ':app:lintVitalReportRelease' ':capacitor-android:compileDebugJavaWithJavac' ':capacitor-android:compileReleaseJavaWithJavac' ':capacitor-android:processDebugResources' ':capacitor-android:processReleaseResources' ':capacitor-cordova-android-plugins:compileDebugJavaWithJavac' ':capacitor-cordova-android-plugins:compileReleaseJavaWithJavac'; do
+              if grep -Fq "> Task $task FAILED" "$log"; then echo "::error::Gradle task failed: $task"; fi
+            done
+            if grep -Fq 'MainActivity.java' "$log"; then echo '::error::The compiler referenced MainActivity.java.'; fi
+            if grep -Fq 'ShellNavigation.java' "$log"; then echo '::error::The compiler referenced ShellNavigation.java.'; fi
+            for symbol in 'getFilenameHint' 'getTitle' 'getMode' 'getAcceptTypes' 'isCaptureEnabled' 'createIntent' 'setNavigationBarContrastEnforced' 'setStatusBarContrastEnforced' 'setAppearanceLightStatusBars' 'setAppearanceLightNavigationBars' 'launchIntent' 'setWebViewClient' 'BridgeWebViewClient' 'BridgeWebChromeClient' 'setDecorFitsSystemWindows' 'getInsetsController' 'setSupportMultipleWindows' 'FileChooserParams' 'WindowInsetsControllerCompat' 'SplashScreen' 'windowSplashScreenIconBackgroundColor' 'windowLightNavigationBar' 'AppTheme_NoActionBar' 'Theme.SplashScreen'; do
+              if grep -Eiq "symbol:[[:space:]]*(class|variable|method)[[:space:]]+$symbol([[:space:]()]|$)|error:.*$symbol" "$log"; then echo "::error::Compiler diagnostic referenced: $symbol"; fi
+            done
             if grep -Eiq 'OutOfMemoryError|Java heap space|GC overhead limit exceeded' "$log"; then
               echo '::error::Gradle ran out of memory.'
             fi
