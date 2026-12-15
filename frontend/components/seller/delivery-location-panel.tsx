@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ordersApi } from '@/lib/api/orders';
 import { staffWorkApi } from '@/lib/api/staff-work';
+import { geolocationErrorMessage, requestCurrentLocation, toGeolocationFailure, type Coordinates } from '@/lib/geolocation';
+import { LocationPicker } from '@/components/map/location-picker';
 
 interface DeliveryLocationPanelProps {
   orderId: string;
@@ -26,70 +28,92 @@ export function DeliveryLocationPanel({
   const [isSharing, setIsSharing] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<string | null>(null);
   const [isAutoSharing, setIsAutoSharing] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [showPicker, setShowPicker] = useState(false);
+  const [lastCoordinates, setLastCoordinates] = useState<Coordinates | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const sharingRef = useRef(false);
 
   useEffect(() => {
     setStaffName(initialName ?? '');
     setStaffPhone(initialPhone ?? '');
   }, [initialName, initialPhone]);
 
-  const shareLocation = async (silent = false) => {
-    if (!navigator.geolocation) {
-      if (!silent) toast.error('GPS not available on this device');
-      return;
-    }
-
-    setIsSharing(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const isStaff = !!localStorage.getItem('staffAccessToken');
-          if (isStaff) {
-            await staffWorkApi.updateDeliveryLocation(orderId, {
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-              staffName: staffName || undefined,
-              staffPhone: staffPhone || undefined,
-            });
-          } else {
-            await ordersApi.updateDeliveryLocation(orderId, {
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-              staffName: staffName || undefined,
-              staffPhone: staffPhone || undefined,
-            });
-          }
-          setLastUpdate(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
-          onLocationUpdated?.();
-          if (!silent) toast.success('📍 Location shared with customer');
-        } catch {
-          if (!silent) toast.error('Failed to update location');
-        } finally {
-          setIsSharing(false);
-        }
-      },
-      () => {
-        if (!silent) toast.error('Could not get GPS location. Enable location access.');
-        setIsSharing(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  };
-
-  const startLiveSharing = () => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    setIsAutoSharing(true);
-    shareLocation();
-    intervalRef.current = setInterval(() => shareLocation(true), 30000);
-    toast.success('Live location sharing started (every 30s)');
-  };
-
-  const stopLiveSharing = () => {
+  const clearAutoSharing = () => {
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
     setIsAutoSharing(false);
+  };
+
+  const shareCoordinates = async (coords: Coordinates, silent = false, manual = false) => {
+    try {
+      const isStaff = !!localStorage.getItem('staffAccessToken');
+      const payload = { ...coords, staffName: staffName || undefined, staffPhone: staffPhone || undefined };
+      if (isStaff) await staffWorkApi.updateDeliveryLocation(orderId, payload);
+      else await ordersApi.updateDeliveryLocation(orderId, payload);
+      setLastCoordinates(coords);
+      setLocationError(null);
+      setLastUpdate(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      onLocationUpdated?.();
+      if (!silent) toast.success(manual ? 'Manual location shared; live tracking is off.' : '📍 Location shared with customer');
+      return true;
+    } catch {
+      const message = 'Could not share your location. Please try again or select a location manually.';
+      setLocationError(message);
+      if (!silent) toast.error(message);
+      return false;
+    }
+  };
+
+  const shareLocation = async (silent = false) => {
+    if (sharingRef.current) return false;
+    sharingRef.current = true;
+    setIsSharing(true);
+    setLocationError(null);
+    try {
+      const coords = await requestCurrentLocation();
+      return await shareCoordinates(coords, silent);
+    } catch (error) {
+      const failure = toGeolocationFailure(error);
+      const message = geolocationErrorMessage(failure, 'You can select a location manually below.');
+      setLocationError(message);
+      if (!silent) toast.error(message);
+      if (failure.code === 'permission-denied' || failure.code === 'unsupported') clearAutoSharing();
+      return false;
+    } finally {
+      sharingRef.current = false;
+      setIsSharing(false);
+    }
+  };
+
+  const shareManualLocation = async (latitude: number, longitude: number) => {
+    clearAutoSharing();
+    if (sharingRef.current) return;
+    sharingRef.current = true;
+    setIsSharing(true);
+    try {
+      await shareCoordinates({ latitude, longitude }, false, true);
+    } finally {
+      sharingRef.current = false;
+      setIsSharing(false);
+    }
+  };
+
+  const startLiveSharing = async () => {
+    if (intervalRef.current || sharingRef.current) return;
+    setIsAutoSharing(true);
+    if (await shareLocation()) {
+      intervalRef.current = setInterval(() => { void shareLocation(true); }, 30000);
+      toast.success('Live location sharing started (every 30s)');
+    } else {
+      setIsAutoSharing(false);
+    }
+  };
+
+  const stopLiveSharing = () => {
+    clearAutoSharing();
     toast.info('Live sharing stopped');
   };
 
@@ -122,7 +146,7 @@ export function DeliveryLocationPanel({
 
       <div className="flex gap-2">
         <Button
-          onClick={() => shareLocation()}
+          onClick={() => { void shareLocation(); }}
           disabled={isSharing}
           className="h-10 flex-1 rounded-xl bg-emerald-600 text-xs font-bold hover:bg-emerald-700"
         >
@@ -130,7 +154,8 @@ export function DeliveryLocationPanel({
           Share Location
         </Button>
         <Button
-          onClick={startLiveSharing}
+          onClick={() => { void startLiveSharing(); }}
+          disabled={isSharing || isAutoSharing}
           variant="outline"
           className="h-10 flex-1 rounded-xl border-emerald-300 text-xs font-bold text-emerald-700"
         >
@@ -142,9 +167,26 @@ export function DeliveryLocationPanel({
           </Button>
         )}
       </div>
+      {locationError && <p role="alert" className="text-xs text-destructive">{locationError}</p>}
+      <button
+        type="button"
+        onClick={() => { clearAutoSharing(); setShowPicker(true); }}
+        disabled={isSharing}
+        className="text-xs font-semibold text-emerald-700 underline underline-offset-2 disabled:opacity-50"
+      >
+        Select location manually
+      </button>
       <p className="text-[10px] text-emerald-700/70">
-        Customer can see your live location on their tracking screen
+        Customer can see your live location on their tracking screen. A manual selection is shared once, not live.
       </p>
+      {showPicker && (
+        <LocationPicker
+          open={showPicker}
+          onClose={() => setShowPicker(false)}
+          onSelect={(latitude, longitude) => { void shareManualLocation(latitude, longitude); }}
+          defaultLocation={lastCoordinates ? { lat: lastCoordinates.latitude, lng: lastCoordinates.longitude } : undefined}
+        />
+      )}
     </div>
   );
 }

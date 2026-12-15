@@ -3,7 +3,7 @@
 This Capacitor 8.7.1 shell loads `https://localkart.store` in Android System WebView. It is **not** a TWA and does not launch or depend on the Chrome app. The API is `https://api.localkart.store`. The `www` directory is only a placeholder for Capacitor; the website and its first-open logo animation remain in the existing frontend and are not modified here.
 
 - Application ID: `store.localkart.twa` (preserved for Play updates)
-- Version: `1.0.3` / version code `4`
+- Version: `1.0.4` / version code `5`
 - Android: minimum 24, target/compile 36
 - Native features: media file picker and camera capture, `navigator.geolocation`, hardware Back, external links, white system bars, and a plain-white native splash
 
@@ -21,7 +21,7 @@ npm run android:debug      # creates app-debug.apk
 npm run open               # optional: open the native project in Android Studio
 ```
 
-The debug APK is `mobile/android/app/build/outputs/apk/debug/app-debug.apk`. The native unit tests cover the URL allowlist, external links, WhatsApp deep links, Back/root behavior and geolocation origin checks. The Node tests check the configuration, manifest, workflow, splash and icon resources.
+The debug APK is `mobile/android/app/build/outputs/apk/debug/app-debug.apk`. The native unit tests cover the URL allowlist, external links, WhatsApp deep links, Back/root behavior, geolocation origins, queued prompts and approximate permission. The Node tests check the configuration, manifest, workflow, splash and icon resources.
 
 For a **signed** local release, use the existing Play upload keystore and provide these variables in your shell (do not add them to a tracked file):
 
@@ -59,7 +59,8 @@ Paste the file contents into GitHub's secret field; do not paste it into chat, t
 
 - [ ] OTP login: request OTP, enter it, verify login and session persistence.
 - [ ] Seller add product: choose a photo/video from the device; take a photo and record a video through the native camera. Verify upload and playback/preview.
-- [ ] Seller shop pin: allow location, verify the pin; deny permission and verify a usable fallback/error. Check coarse-only permission on Android 12+ if available.
+- [ ] Header location: open the mobile header location button, select **Detect My Location**, and verify coordinates persist and the header shows a location. Repeat with permission denied, device Location off, and a timeout; verify the inline message and pincode fallback. Close and reopen the dialog after denial.
+- [ ] Seller shop pin / checkout: use **Use current location**, verify that the map centers on the pin; deny permission and use search or tap/drag the map instead. On Android 12+, select **Approximate** (coarse only) and verify detection does not prompt again on each retry. Also test a phone browser separately from the installed shell.
 - [ ] Order flow: browse, cart, checkout and order confirmation; verify the API calls reach `https://api.localkart.store`.
 - [ ] Hardware Back: traverse multiple WebView pages, return to the root, then exit only at root. Verify a client-side route with no history returns to root first.
 - [ ] External links: `tel:`, `mailto:`, WhatsApp/`wa.me` and another HTTPS link open in a system app, not inside the shell. Internal seller `target="_blank"` links stay in the shell.
@@ -67,6 +68,18 @@ Paste the file contents into GitHub's secret field; do not paste it into chat, t
 - [ ] App-lock Chrome, then repeat the launch and core flows; the shell must not prompt to unlock Chrome.
 - [ ] Verify the native splash is plain white with no logo; verify the website's logo animation still appears on first open.
 - [ ] Verify white status/navigation bars and dark icons (Android 8+; Android 7/7.1 cannot render dark navigation-bar icons natively). Verify the launcher icon is not cropped by circular/square masks.
+
+### Android location troubleshooting
+
+With the app installed and a device connected, inspect permission and provider state without sending location data:
+
+```bash
+adb shell dumpsys package store.localkart.twa | grep -A2 -E 'ACCESS_(COARSE|FINE)_LOCATION'
+adb shell settings get secure location_mode   # 0 = off; 1/2/3 = enabled modes
+adb shell cmd location is-location-enabled   # where supported by the device
+```
+
+On Android 12+, use **Settings → Apps → LocalKart Kadapa → Permissions → Location → Approximate** (or revoke fine and grant coarse with `adb shell pm revoke store.localkart.twa android.permission.ACCESS_FINE_LOCATION` and `adb shell pm grant store.localkart.twa android.permission.ACCESS_COARSE_LOCATION`). Retry detection; it should not request fine again. Then choose **Don't allow** and verify the inline permission message/manual fallback. Turn device **Location** off while permission remains granted and retry; expect the native warning and the web fallback. Compare with the same HTTPS page in the phone browser; browser site permission and Android app permission are separate.
 
 ## Launcher assets and production Deploy
 

@@ -9,4 +9,5 @@
     <string name="media_chooser_photo">Take photo</string>
     <string name="media_chooser_video">Record video</string>
     <string name="external_link_unavailable">No app is available to open this link.</string>
+    <string name="location_services_off">Device location is off. Turn on Location in Android settings, then retry or select a location manually.</string>
 </resources>

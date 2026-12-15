@@ -75,7 +75,10 @@ public class ShellNavigationTest {
 
     @Test public void geolocationOnlyTrustsExactHttpsOrigins() {
         assertTrue(ShellNavigation.isTrustedOrigin("https://localkart.store"));
+        assertTrue(ShellNavigation.isTrustedOrigin("https://localkart.store/"));
+        assertTrue(ShellNavigation.isTrustedOrigin("https://LOCALKART.STORE:443/"));
         assertTrue(ShellNavigation.isTrustedOrigin("https://api.localkart.store"));
+        assertFalse(ShellNavigation.isTrustedOrigin("https://www.localkart.store"));
         assertFalse(ShellNavigation.isTrustedOrigin("http://localkart.store"));
         assertFalse(ShellNavigation.isTrustedOrigin("https://evil.localkart.store"));
         assertFalse(ShellNavigation.isTrustedOrigin("https://localkart.store:444"));
