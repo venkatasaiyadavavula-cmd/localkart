@@ -1,0 +1,25 @@
+{
+  "appId": "store.localkart.twa",
+  "appName": "LocalKart Kadapa",
+  "webDir": "www",
+  "server": {
+    "url": "https://localkart.store",
+    "cleartext": false,
+    "allowNavigation": [
+      "localkart.store",
+      "api.localkart.store"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#FFFFFF"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "LIGHT",
+      "hidden": false,
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "contain"
+    }
+  }
+}

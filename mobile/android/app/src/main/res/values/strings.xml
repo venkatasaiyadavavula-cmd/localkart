@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LocalKart Kadapa</string>
+    <string name="title_activity_main">LocalKart Kadapa</string>
+    <string name="package_name">store.localkart.twa</string>
+    <string name="custom_url_scheme">store.localkart.twa</string>
+    <string name="media_chooser_title">Choose media</string>
+    <string name="media_chooser_library">Choose from device</string>
+    <string name="media_chooser_photo">Take photo</string>
+    <string name="media_chooser_video">Record video</string>
+    <string name="external_link_unavailable">No app is available to open this link.</string>
+</resources>

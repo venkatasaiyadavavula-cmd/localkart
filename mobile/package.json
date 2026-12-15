@@ -1,0 +1,25 @@
+{
+  "name": "localkart-android-shell",
+  "version": "1.0.3",
+  "private": true,
+  "description": "LocalKart Kadapa Capacitor Android System WebView shell",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "sync": "cap sync android",
+    "open": "cap open android",
+    "test": "node --test tests/*.test.cjs",
+    "android:debug": "npm run sync && cd android && ./gradlew assembleDebug",
+    "android:test": "npm run sync && cd android && ./gradlew testDebugUnitTest",
+    "android:release": "npm run sync && cd android && ./gradlew bundleRelease assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  }
+}
