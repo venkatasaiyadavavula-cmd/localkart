@@ -2,7 +2,7 @@
  * LocalKart minimal service worker for TWA / PWABuilder.
  * Caches static assets only — never API or dynamic commerce routes.
  */
-const CACHE_VERSION = '2026-12-15';
+const CACHE_VERSION = '2026-12-15-white-theme';
 const CACHE_NAME = `localkart-static-${CACHE_VERSION}`;
 
 /** Precached on install — static shell assets only (no HTML documents). */
