@@ -80,7 +80,42 @@ jobs:
             exit 1
           fi
           test -s "$ANDROID_KEYSTORE_PATH"
-          ./gradlew --no-daemon testDebugUnitTest bundleRelease assembleRelease
+          umask 077
+          log="$RUNNER_TEMP/localkart-gradle.log"
+          if ./gradlew --no-daemon --console=plain testDebugUnitTest bundleRelease assembleRelease >"$log" 2>&1; then
+            # Only task names and the standard summary are safe to print.
+            grep -E '^> Task :[[:alnum:]_:.-]+( (UP-TO-DATE|SKIPPED|NO-SOURCE|FROM-CACHE))?$|^BUILD SUCCESSFUL|^[0-9]+ actionable tasks' "$log" || true
+            exit 0
+          else
+            status=$?
+            # Emit fixed messages only: Gradle errors can contain signing identifiers.
+            if grep -Eiq 'Could not download|Could not GET|Could not HEAD|Received status code|status code (403|404|429|500|502|503)|SSLHandshakeException|PKIX path building failed|Remote host terminated the handshake|Connection timed out|Read timed out' "$log"; then
+              echo '::error::Gradle could not download a distribution or dependency; check network access and repository availability.'
+            fi
+            if grep -Eiq 'Could not resolve|Could not find (com\.|androidx\.|org\.)|No matching variant|No cached version|not found in any of the following sources' "$log"; then
+              echo '::error::Gradle could not resolve a dependency or plugin; check the declared versions and repositories.'
+            fi
+            if grep -Eiq 'SDK location not found|Failed to install|licenses have not been accepted|license for package|Failed to find (Build Tools|Platform)' "$log"; then
+              echo '::error::Gradle could not use the Android SDK; check the SDK location, platform, build tools and licenses.'
+            fi
+            if grep -Eiq 'Unsupported class file major version|invalid source release|requires Java|No matching toolchains|Could not find or load main class org.gradle.wrapper|Could not initialize class' "$log"; then
+              echo '::error::Gradle could not use the required Java version or wrapper; check JDK 21 and the Gradle wrapper.'
+            fi
+            if grep -Eiq 'Could not find method|Could not find property|Could not create task|Could not determine the dependencies|A problem occurred evaluating|A problem occurred configuring|Could not initialize project|Plugin with id|Plugin \[id:' "$log"; then
+              echo '::error::Gradle could not configure the Android project; check the Gradle build scripts and plugin configuration.'
+            fi
+            if grep -Eiq 'keystore (was tampered|password)|Invalid keystore|Cannot recover key|UnrecoverableKeyException|Failed to read key|Failed to load signer|No key with alias|Alias .* does not exist|:app:(validateSigningRelease|signReleaseBundle|packageRelease|signRelease) FAILED' "$log"; then
+              echo '::error::Gradle could not complete release signing; check the keystore format, passwords and alias without printing them.'
+            fi
+            if grep -Eiq 'Android resource linking failed|AAPT:|resource .* not found|Compilation failed|error: |Cannot find symbol|package .* does not exist' "$log"; then
+              echo '::error::Gradle reported an Android resource or Java compilation error.'
+            fi
+            if grep -Eiq 'OutOfMemoryError|Java heap space|GC overhead limit exceeded' "$log"; then
+              echo '::error::Gradle ran out of memory.'
+            fi
+            echo '::error::Gradle failed while running tests or building the signed release. The raw log is not printed because it may contain signing identifiers.'
+            exit "$status"
+          fi
 
       - name: Verify signatures
         run: |
@@ -116,6 +151,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Remove signing key
+      - name: Remove signing key and build log
         if: always()
-        run: rm -f "$RUNNER_TEMP/localkart-release.keystore"
+        run: rm -f "$RUNNER_TEMP/localkart-release.keystore" "$RUNNER_TEMP/localkart-gradle.log"
