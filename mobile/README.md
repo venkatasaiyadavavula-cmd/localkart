@@ -3,7 +3,7 @@
 This Capacitor 8.7.1 shell loads `https://localkart.store` in Android System WebView. It is **not** a TWA and does not launch or depend on the Chrome app. The API is `https://api.localkart.store`. The `www` directory is only a placeholder for Capacitor; the website and its first-open logo animation remain in the existing frontend and are not modified here.
 
 - Application ID: `store.localkart.twa` (preserved for Play updates)
-- Version: `1.0.4` / version code `5`
+- Version: `1.0.5` / version code `6`
 - Android: minimum 24, target/compile 36
 - Native features: media file picker and camera capture, `navigator.geolocation`, hardware Back, external links, white system bars, and a plain-white native splash
 
@@ -21,7 +21,7 @@ npm run android:debug      # creates app-debug.apk
 npm run open               # optional: open the native project in Android Studio
 ```
 
-The debug APK is `mobile/android/app/build/outputs/apk/debug/app-debug.apk`. The native unit tests cover the URL allowlist, external links, WhatsApp deep links, Back/root behavior, geolocation origins, queued prompts and approximate permission. The Node tests check the configuration, manifest, workflow, splash and icon resources.
+The debug APK is `mobile/android/app/build/outputs/apk/debug/app-debug.apk`. The native unit tests cover the URL allowlist, external links, WhatsApp deep links, Back/root behavior, geolocation origins, queued prompts and approximate permission, and camera result safety. The Node tests check the configuration, manifest, workflow, splash and icon resources.
 
 For a **signed** local release, use the existing Play upload keystore and provide these variables in your shell (do not add them to a tracked file):
 
@@ -58,7 +58,7 @@ Paste the file contents into GitHub's secret field; do not paste it into chat, t
 ## Manual device checklist
 
 - [ ] OTP login: request OTP, enter it, verify login and session persistence.
-- [ ] Seller add product: choose a photo/video from the device; take a photo and record a video through the native camera. Verify upload and playback/preview.
+- [ ] Seller add product: choose a photo/video from the device (including multiple selection); take a photo and record a video through the native camera. Verify upload and playback/preview. Deny Camera permission and verify the actionable message; choose from device without granting broad media permissions. On Android 13+, verify library selection works without READ_MEDIA_IMAGES/VIDEO. Cancel capture and verify the input can be reopened.
 - [ ] Header location: open the mobile header location button, select **Detect My Location**, and verify coordinates persist and the header shows a location. Repeat with permission denied, device Location off, and a timeout; verify the inline message and pincode fallback. Close and reopen the dialog after denial.
 - [ ] Seller shop pin / checkout: use **Use current location**, verify that the map centers on the pin; deny permission and use search or tap/drag the map instead. On Android 12+, select **Approximate** (coarse only) and verify detection does not prompt again on each retry. Also test a phone browser separately from the installed shell.
 - [ ] Order flow: browse, cart, checkout and order confirmation; verify the API calls reach `https://api.localkart.store`.

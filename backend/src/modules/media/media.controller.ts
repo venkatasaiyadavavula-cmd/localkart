@@ -17,6 +17,8 @@ import { Roles } from '../../core/decorators/roles.decorator';
 import { RolesGuard } from '../../core/guards/roles.guard';
 import { UserRole } from '../../core/entities/user.entity';
 import { acceptVideoUpload } from './video-mime.util';
+import { acceptGeneralUpload } from './upload-file.util';
+import { GENERAL_UPLOAD_BYTES, VIDEO_UPLOAD_BYTES } from '../../core/utils/upload-limits';
 
 @Controller('media')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -27,21 +29,8 @@ export class MediaController {
 
   @Post('upload')
   @UseInterceptors(FileInterceptor('file', {
-    limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
-    fileFilter: (req, file, cb) => {
-      const allowedMimes = [
-        'image/jpeg',
-        'image/png',
-        'image/webp',
-        'image/gif',
-        'video/mp4',
-        'video/quicktime',
-      ];
-      if (!allowedMimes.includes(file.mimetype)) {
-        return cb(new BadRequestException('Invalid file type. Only images and videos allowed.'), false);
-      }
-      cb(null, true);
-    },
+    limits: { fileSize: GENERAL_UPLOAD_BYTES },
+    fileFilter: (req, file, cb) => acceptGeneralUpload(file, cb),
   }))
   async uploadFile(
     @CurrentUser() user: any,
@@ -49,6 +38,7 @@ export class MediaController {
     @Query('type') type?: string,
   ) {
     if (!file) throw new BadRequestException('No file provided');
+    if (file.size === 0) throw new BadRequestException('The selected file is empty. Choose another file.');
     return this.mediaService.uploadFile(user.id, file, type);
   }
 
@@ -57,12 +47,12 @@ export class MediaController {
   @Post('upload-video')
   @Roles(UserRole.SELLER)
   @UseInterceptors(FileInterceptor('file', {
-    limits: { fileSize: 200 * 1024 * 1024 }, // 200MB
+    limits: { fileSize: VIDEO_UPLOAD_BYTES },
     fileFilter: (req, file, cb) => {
       acceptVideoUpload(file, (error, acceptFile) => {
         if (error) {
           return cb(
-            new BadRequestException(error.message || 'Only video files allowed (mp4, mov, avi, webm)'),
+            new BadRequestException(error.message || 'Unsupported video format. Use MP4, M4V, MOV, AVI or WebM.'),
             false,
           );
         }
@@ -76,6 +66,7 @@ export class MediaController {
     @Query('productId') productId?: string,
   ) {
     if (!file) throw new BadRequestException('No video file provided');
+    if (file.size === 0) throw new BadRequestException('The selected video is empty. Choose another file.');
     return this.mediaService.uploadVideo(user.id, file, productId);
   }
 

@@ -74,9 +74,8 @@ export class BulkUploadService {
   }
 
   async processUpload(userId: string, file: Express.Multer.File): Promise<BulkUploadResult> {
-    if (!file?.buffer?.length) {
-      throw new BadRequestException('No file uploaded');
-    }
+    if (!file) throw new BadRequestException('No spreadsheet provided. Choose an Excel file.');
+    if (!file.buffer?.length) throw new BadRequestException('The selected spreadsheet is empty. Choose another file.');
 
     const shop = await this.shopRepository.findOne({
       where: { ownerId: userId, status: ShopStatus.APPROVED },
@@ -88,9 +87,16 @@ export class BulkUploadService {
     const limitInfo = await this.catalogService.getSellerProductLimit(userId);
     let remaining = limitInfo.remaining;
 
-    const workbook = XLSX.read(file.buffer, { type: 'buffer' });
+    let workbook: XLSX.WorkBook;
+    try {
+      workbook = XLSX.read(file.buffer, { type: 'buffer' });
+    } catch {
+      throw new BadRequestException('Could not read this spreadsheet. Download the template and try again.');
+    }
     const sheetName = workbook.SheetNames[0];
+    if (!sheetName || !workbook.Sheets[sheetName]) throw new BadRequestException('The spreadsheet has no readable worksheet. Download the template and try again.');
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[sheetName]);
+    if (!rows.length) throw new BadRequestException('The spreadsheet is empty. Add at least one product row.');
 
     const result: BulkUploadResult = {
       total: rows.length,

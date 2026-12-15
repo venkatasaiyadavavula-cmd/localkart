@@ -4,6 +4,7 @@ import { Image as ImageIcon, Video, X } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { PRODUCT_IMAGE_ACCEPT, PRODUCT_VIDEO_ACCEPT } from '@/lib/utils/media';
 
 const MAX_IMAGES_DEFAULT = 5;
 const MAX_VIDEOS_DEFAULT = 3;
@@ -20,6 +21,7 @@ interface ProductImagesUploadSectionProps {
   onRemoveNew: (index: number) => void;
   maxImages?: number;
   required?: boolean;
+  disabled?: boolean;
   /** Grid style used on the seller “Add product” page */
   layout?: 'grid' | 'flex';
 }
@@ -34,10 +36,11 @@ export function ProductImagesUploadSection({
   onRemoveNew,
   maxImages = MAX_IMAGES_DEFAULT,
   required = false,
+  disabled = false,
   layout = 'flex',
 }: ProductImagesUploadSectionProps) {
   const total = existingUrls.length + newPreviewUrls.length;
-  const canAddMore = total < maxImages;
+  const canAddMore = total < maxImages && !disabled;
 
   const thumbnails = (
     <div
@@ -59,6 +62,8 @@ export function ProductImagesUploadSection({
           {onRemoveExisting ? (
             <button
               type="button"
+              disabled={disabled}
+              aria-label={`Remove photo ${index + 1}`}
               onClick={() => onRemoveExisting(index)}
               className={cn(
                 'absolute flex items-center justify-center text-white',
@@ -85,6 +90,8 @@ export function ProductImagesUploadSection({
           <img src={url} alt="" className="h-full w-full object-cover" />
           <button
             type="button"
+            disabled={disabled}
+            aria-label={`Remove new photo ${index + 1}`}
             onClick={() => onRemoveNew(index)}
             className={cn(
               'absolute flex items-center justify-center text-white',
@@ -122,8 +129,10 @@ export function ProductImagesUploadSection({
           </span>
           <input
             type="file"
-            accept="image/*"
+            accept={PRODUCT_IMAGE_ACCEPT}
+            aria-label="Add product photos"
             multiple
+            disabled={disabled}
             className="hidden"
             onChange={onUpload}
           />
@@ -143,6 +152,7 @@ export function ProductImagesUploadSection({
         </Label>
       ) : null}
       {thumbnails}
+      <p className="text-xs text-muted-foreground">JPG, PNG, WebP or GIF · max 50 MB per photo</p>
     </div>
   );
 
@@ -160,7 +170,7 @@ export function ProductImagesUploadSection({
             <CardDescription className="text-xs">At least one photo is required</CardDescription>
           ) : null}
         </CardHeader>
-        <CardContent>{thumbnails}</CardContent>
+        <CardContent className="space-y-2">{thumbnails}<p className="text-xs text-muted-foreground">JPG, PNG, WebP or GIF · max 50 MB per photo</p></CardContent>
       </Card>
     );
   }
@@ -179,14 +189,17 @@ interface ProductVideosUploadSectionProps {
   maxVideos?: number;
   layout?: 'grid' | 'flex';
   showUploadFeeNote?: boolean;
+  disabled?: boolean;
 }
 
 function VideoThumbnail({
   previewUrl,
   layout,
   onRemove,
+  disabled,
 }: {
   previewUrl?: string;
+  disabled?: boolean;
   layout: 'grid' | 'flex';
   onRemove: () => void;
 }) {
@@ -208,6 +221,8 @@ function VideoThumbnail({
       )}
       <button
         type="button"
+        disabled={disabled}
+        aria-label="Remove video"
         onClick={onRemove}
         className={cn(
           'absolute flex items-center justify-center text-white',
@@ -233,9 +248,10 @@ export function ProductVideosUploadSection({
   maxVideos = MAX_VIDEOS_DEFAULT,
   layout = 'flex',
   showUploadFeeNote = true,
+  disabled = false,
 }: ProductVideosUploadSectionProps) {
   const total = existingUrls.length + newPreviewUrls.length;
-  const canAddMore = total < maxVideos;
+  const canAddMore = total < maxVideos && !disabled;
 
   const thumbnails = (
     <div
@@ -248,6 +264,7 @@ export function ProductVideosUploadSection({
           key={`vid-existing-${index}`}
           previewUrl={url}
           layout={layout}
+          disabled={disabled || !onRemoveExisting}
           onRemove={() => onRemoveExisting?.(index)}
         />
       ))}
@@ -256,6 +273,7 @@ export function ProductVideosUploadSection({
           key={`vid-new-${index}`}
           previewUrl={url}
           layout={layout}
+          disabled={disabled}
           onRemove={() => onRemoveNew(index)}
         />
       ))}
@@ -284,8 +302,10 @@ export function ProductVideosUploadSection({
           </span>
           <input
             type="file"
-            accept="video/*"
+            accept={PRODUCT_VIDEO_ACCEPT}
+            aria-label="Add product videos"
             multiple
+            disabled={disabled}
             className="hidden"
             onChange={onUpload}
           />
@@ -295,7 +315,7 @@ export function ProductVideosUploadSection({
   );
 
   const feeNote = showUploadFeeNote ? (
-    <p className="text-xs text-muted-foreground">₹10 per video upload charge applies</p>
+    <p className="text-xs text-muted-foreground">₹10 per video after your plan’s free allowance</p>
   ) : null;
 
   if (variant === 'card') {
@@ -307,7 +327,7 @@ export function ProductVideosUploadSection({
             <span className="text-xs font-semibold text-violet-600">(optional, max {maxVideos})</span>
           </CardTitle>
           <CardDescription className="text-xs">
-            Short clips help customers see your product — separate from photos above
+            MP4, M4V, MOV, AVI or WebM · max 200 MB per video
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
@@ -327,6 +347,7 @@ export function ProductVideosUploadSection({
         </span>
       </Label>
       {thumbnails}
+      <p className="text-xs text-muted-foreground">MP4, M4V, MOV, AVI or WebM · max 200 MB per video</p>
       {feeNote}
     </div>
   );

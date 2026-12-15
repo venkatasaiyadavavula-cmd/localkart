@@ -10,9 +10,10 @@ import { formatDate } from '@/lib/utils';
 interface SellerPendingScreenProps {
   shopName?: string;
   submittedAt?: string | null;
+  statusControls?: React.ReactNode;
 }
 
-export function SellerPendingScreen({ shopName, submittedAt }: SellerPendingScreenProps) {
+export function SellerPendingScreen({ shopName, submittedAt, statusControls }: SellerPendingScreenProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
       <Card className="w-full max-w-lg border-amber-200 shadow-lg">
@@ -41,6 +42,7 @@ export function SellerPendingScreen({ shopName, submittedAt }: SellerPendingScre
             We typically review new shops within 1–2 business days. You will be able to access your
             seller dashboard once your shop is approved.
           </p>
+          {statusControls}
           <SellerSupportContact />
           <Button variant="outline" asChild className="w-full">
             <Link href="/">Return to homepage</Link>

@@ -8,6 +8,9 @@
     <string name="media_chooser_library">Choose from device</string>
     <string name="media_chooser_photo">Take photo</string>
     <string name="media_chooser_video">Record video</string>
+    <string name="media_camera_permission_denied">Camera permission denied. Choose from device or allow Camera in Android Settings.</string>
+    <string name="media_camera_unavailable">No camera app is available. Choose from device instead.</string>
+    <string name="media_capture_empty">No media was saved. Try again or choose from device.</string>
     <string name="external_link_unavailable">No app is available to open this link.</string>
     <string name="location_services_off">Device location is off. Turn on Location in Android settings, then retry or select a location manually.</string>
 </resources>

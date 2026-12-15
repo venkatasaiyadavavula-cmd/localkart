@@ -23,7 +23,10 @@ import {
   ProductImagesUploadSection,
   ProductVideosUploadSection,
 } from '@/components/forms/product-media-upload';
-import { uploadMediaFiles } from '@/lib/utils/media';
+import { selectMediaFiles } from '@/lib/utils/media';
+import { useMediaUpload } from '@/hooks/use-media-upload';
+import { MediaUploadProgress } from '@/components/forms/media-upload-progress';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import {
   ProductVariantsEditor,
   type ProductVariantInput,
@@ -72,6 +75,9 @@ export default function NewProductPage() {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [variantsEnabled, setVariantsEnabled] = useState(false);
   const [variants, setVariants] = useState<ProductVariantInput[]>([]);
+  const imageUpload = useMediaUpload('image');
+  const videoUpload = useMediaUpload('video');
+  const busy = isLoading || imageUpload.isUploading || videoUpload.isUploading;
 
   const {
     register, handleSubmit, setValue, watch,
@@ -85,21 +91,24 @@ export default function NewProductPage() {
   const watchedPrice = watch('price') ?? undefined;
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const selection = selectMediaFiles(Array.from(e.target.files || []), 'image');
+    e.target.value = '';
+    if (selection.errors.length) toast.error(selection.errors.join('; '));
+    const files = selection.files;
     if (images.length + files.length > 5) {
       toast.error('Maximum 5 images allowed');
       return;
     }
     setImages(prev => [...prev, ...files]);
-    files.forEach(f => {
-      const reader = new FileReader();
-      reader.onload = (ev) => setImageUrls(prev => [...prev, ev.target?.result as string]);
-      reader.readAsDataURL(f);
-    });
+    const previews = files.map((file) => URL.createObjectURL(file));
+    setImageUrls(prev => [...prev, ...previews]);
   };
 
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const selection = selectMediaFiles(Array.from(e.target.files || []), 'video');
+    e.target.value = '';
+    if (selection.errors.length) toast.error(selection.errors.join('; '));
+    const files = selection.files;
     if (videos.length + files.length > MAX_VIDEOS_DEFAULT) {
       toast.error(`Maximum ${MAX_VIDEOS_DEFAULT} videos allowed`);
       return;
@@ -110,16 +119,20 @@ export default function NewProductPage() {
 
   const removeVideo = (index: number) => {
     URL.revokeObjectURL(videoUrls[index]);
+    videoUpload.forget(videos[index]);
     setVideos((prev) => prev.filter((_, i) => i !== index));
     setVideoUrls((prev) => prev.filter((_, i) => i !== index));
   };
 
   const removeImage = (index: number) => {
+    imageUpload.forget(images[index]);
+    URL.revokeObjectURL(imageUrls[index]);
     setImages(prev => prev.filter((_, i) => i !== index));
     setImageUrls(prev => prev.filter((_, i) => i !== index));
   };
 
   const onSubmit = async (data: ProductFormData) => {
+    if (busy) return;
     if (!data.categoryType) {
       toast.error('Please select a category');
       return;
@@ -131,12 +144,12 @@ export default function NewProductPage() {
     try {
       let imageUrls: string[] = [];
       if (images.length > 0) {
-        imageUrls = await uploadMediaFiles(images);
+        imageUrls = await imageUpload.upload(images);
       }
 
       let videoUrls: string[] = [];
       if (videos.length > 0) {
-        videoUrls = await uploadMediaFiles(videos);
+        videoUrls = await videoUpload.upload(videos);
       }
 
       await createProduct({
@@ -148,19 +161,7 @@ export default function NewProductPage() {
       toast.success('Product created successfully. Awaiting approval.');
       router.push('/dashboard/products');
     } catch (error: unknown) {
-      const apiMessage =
-        typeof error === 'object' &&
-        error !== null &&
-        'response' in error &&
-        typeof (error as { response?: { data?: { message?: string } } }).response?.data?.message === 'string'
-          ? (error as { response: { data: { message: string } } }).response.data.message
-          : undefined;
-      const message =
-        apiMessage ??
-        (error instanceof Error && error.message.includes('storage')
-          ? 'Video upload failed while saving to storage. Please try again.'
-          : 'Failed to create product');
-      toast.error(message);
+      toast.error(getApiErrorMessage(error, 'Failed to create product. Please try again.'));
     }
   };
 
@@ -225,7 +226,7 @@ export default function NewProductPage() {
             <div className="space-y-1.5">
               <Label className="text-xs font-bold text-gray-600">Category *</Label>
               <Select onValueChange={(v) => {
-                setValue('categoryType', v as ProductCategoryType);
+                setValue('categoryType', v as ProductCategoryType, { shouldDirty: true, shouldValidate: true });
                 setSelectedCategory(v);
               }}>
                 <SelectTrigger>
@@ -284,6 +285,7 @@ export default function NewProductPage() {
           newPreviewUrls={imageUrls}
           onUpload={handleImageUpload}
           onRemoveNew={removeImage}
+          disabled={busy}
           required
         />
 
@@ -293,20 +295,24 @@ export default function NewProductPage() {
           newPreviewUrls={videoUrls}
           onUpload={handleVideoUpload}
           onRemoveNew={removeVideo}
+          disabled={busy}
         />
+
+        <MediaUploadProgress progress={imageUpload.progress} error={imageUpload.error} label="Photos" />
+        <MediaUploadProgress progress={videoUpload.progress} error={videoUpload.error} label="Videos" />
 
         {/* Submit */}
         <Button
           type="submit"
-          disabled={isLoading}
+          disabled={busy}
           className="w-full h-12 text-sm font-extrabold rounded-2xl"
           style={{
             background:  'linear-gradient(135deg,#3D5AF1,#6D28D9)',
             boxShadow:   '0 4px 20px rgba(61,90,241,0.30)',
           }}
         >
-          {isLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-          {isLoading ? 'Creating...' : 'Create Product'}
+          {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+          {imageUpload.isUploading ? 'Uploading photos…' : videoUpload.isUploading ? 'Uploading videos…' : isLoading ? 'Creating…' : 'Create Product'}
         </Button>
 
       </form>

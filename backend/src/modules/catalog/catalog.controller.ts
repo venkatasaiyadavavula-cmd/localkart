@@ -13,6 +13,7 @@ import {
   Res,
   UseInterceptors,
   UploadedFile,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
@@ -36,6 +37,7 @@ import { Product } from '../../core/entities/product.entity';
 import { DailyOffer } from '../../core/entities/daily-offer.entity';
 import { ReadThrottle } from '../../core/decorators/read-throttle.decorator';
 import { ProductLikeService } from './product-like.service';
+import { BULK_UPLOAD_BYTES } from '../../core/utils/upload-limits';
 
 @Controller('catalog')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -238,7 +240,14 @@ export class CatalogController {
 
   @Post('seller/bulk-upload')
   @Roles(UserRole.SELLER)
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', {
+    limits: { fileSize: BULK_UPLOAD_BYTES },
+    fileFilter: (req, file, cb) => {
+      const mime = (file.mimetype || '').toLowerCase().split(';', 1)[0].trim();
+      const spreadsheet = /\.(xlsx|xls)$/i.test(file.originalname) || ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel'].includes(mime);
+      cb(spreadsheet ? null : new BadRequestException('Only Excel files (.xlsx / .xls) are allowed.'), spreadsheet);
+    },
+  }))
   async bulkUpload(
     @CurrentUser() user: any,
     @UploadedFile() file: Express.Multer.File,

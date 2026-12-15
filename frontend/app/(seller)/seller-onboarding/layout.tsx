@@ -1,8 +1,6 @@
 import { redirect } from 'next/navigation';
 import { SellerOnboardingGate } from '@/components/seller/seller-onboarding-gate';
-import { SellerPendingScreen } from '@/components/seller/seller-pending-screen';
-import { SellerRejectedScreen } from '@/components/seller/seller-rejected-screen';
-import { SellerSuspendedScreen } from '@/components/seller/seller-suspended-screen';
+import { SellerShopStatusScreen } from '@/components/seller/seller-shop-status-screen';
 import { getServerSession, hasAccessTokenCookie } from '@/lib/auth';
 import { authTrace } from '@/lib/auth-trace';
 import {
@@ -40,18 +38,18 @@ export default async function SellerOnboardingLayout({
   if (shouldShowPendingScreen(ctx)) {
     authTrace('seller-layout', { action: 'pending-screen', route: 'onboarding', shopStatus: ctx.shopStatus });
     return (
-      <SellerPendingScreen shopName={ctx.shopName} submittedAt={ctx.submittedAt} />
+      <SellerShopStatusScreen initialStatus="pending" shopName={ctx.shopName} submittedAt={ctx.submittedAt} />
     );
   }
 
   if (shouldShowRejectedScreen(ctx)) {
     authTrace('seller-layout', { action: 'rejected-screen', route: 'onboarding', shopStatus: ctx.shopStatus });
-    return <SellerRejectedScreen shopName={ctx.shopName} />;
+    return <SellerShopStatusScreen initialStatus="rejected" shopName={ctx.shopName} />;
   }
 
   if (shouldShowSuspendedScreen(ctx)) {
     authTrace('seller-layout', { action: 'suspended-screen', route: 'onboarding', shopStatus: ctx.shopStatus });
-    return <SellerSuspendedScreen shopName={ctx.shopName} />;
+    return <SellerShopStatusScreen initialStatus="suspended" shopName={ctx.shopName} />;
   }
 
   return <SellerOnboardingGate>{children}</SellerOnboardingGate>;

@@ -2,7 +2,9 @@ package store.localkart.twa;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -11,9 +13,12 @@ import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Message;
+import android.provider.MediaStore;
 import android.view.Window;
 import android.webkit.GeolocationPermissions;
+import android.webkit.MimeTypeMap;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -21,10 +26,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -32,6 +39,8 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.File;
+import java.io.IOException;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -45,6 +54,11 @@ public class MainActivity extends BridgeActivity {
     private final Set<WebView> popups = new HashSet<>();
     private ShellChromeClient shellChromeClient;
     private boolean locationServicesWarningShown;
+    private CaptureRequest captureRequest;
+    private final ActivityResultLauncher<Intent> mediaCaptureLauncher = registerForActivityResult(
+        new ActivityResultContracts.StartActivityForResult(), this::onMediaCaptureResult);
+    private final ActivityResultLauncher<String> cameraPermissionLauncher = registerForActivityResult(
+        new ActivityResultContracts.RequestPermission(), this::onCameraPermissionResult);
     private final ActivityResultLauncher<String[]> locationPermissionLauncher = registerForActivityResult(
         new ActivityResultContracts.RequestMultiplePermissions(), this::onLocationPermissionResult);
     private final ShellGeolocation shellGeolocation = new ShellGeolocation(
@@ -186,9 +200,106 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        cancelCapture();
         if (shellChromeClient != null) shellChromeClient.dismissMediaChooser();
         for (WebView popup : new ArrayList<>(popups)) destroyPopup(popup);
         super.onDestroy();
+    }
+
+    private static final class CaptureRequest {
+        final WebView view;
+        final ValueCallback<Uri[]> callback;
+        final WebChromeClient.FileChooserParams params;
+        final boolean video;
+        File file;
+        Uri output;
+
+        CaptureRequest(WebView view, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params, boolean video) {
+            this.view = view;
+            this.callback = callback;
+            this.params = params;
+            this.video = video;
+        }
+    }
+
+    private void startCapture(WebView view, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params, boolean video) {
+        cancelCapture();
+        captureRequest = new CaptureRequest(view, callback, params, video);
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            launchCapture();
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+        }
+    }
+
+    private void onCameraPermissionResult(boolean granted) {
+        if (captureRequest == null) return;
+        if (!granted) {
+            Toast.makeText(this, R.string.media_camera_permission_denied, Toast.LENGTH_LONG).show();
+            cancelCapture();
+            return;
+        }
+        launchCapture();
+    }
+
+    private void launchCapture() {
+        CaptureRequest request = captureRequest;
+        if (request == null) return;
+        Intent intent = new Intent(request.video ? MediaStore.ACTION_VIDEO_CAPTURE : MediaStore.ACTION_IMAGE_CAPTURE);
+        if (intent.resolveActivity(getPackageManager()) == null) {
+            fallbackCaptureToLibrary(request);
+            return;
+        }
+        try {
+            File directory = getExternalFilesDir(request.video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES);
+            if (directory == null) throw new IOException("Capture directory unavailable");
+            if (!directory.exists() && !directory.mkdirs()) throw new IOException("Capture directory unavailable");
+            request.file = File.createTempFile(ShellMediaCapture.filenamePrefix(request.video), ShellMediaCapture.filenameExtension(request.video), directory);
+            request.output = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", request.file);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, request.output);
+            intent.setClipData(ClipData.newRawUri("", request.output));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            mediaCaptureLauncher.launch(intent);
+        } catch (ActivityNotFoundException | SecurityException | IOException | IllegalArgumentException ignored) {
+            fallbackCaptureToLibrary(request);
+        }
+    }
+
+    private void fallbackCaptureToLibrary(CaptureRequest request) {
+        if (captureRequest != request) return;
+        Toast.makeText(this, R.string.media_camera_unavailable, Toast.LENGTH_LONG).show();
+        captureRequest = null;
+        if (request.file != null) request.file.delete();
+        if (shellChromeClient != null) shellChromeClient.showLibrary(request.view, request.callback, request.params, request.video ? "video/*" : "image/*", true);
+        else request.callback.onReceiveValue(null);
+    }
+
+    private void onMediaCaptureResult(ActivityResult result) {
+        CaptureRequest request = captureRequest;
+        if (request == null) return;
+        captureRequest = null;
+        Intent data = result.getData();
+        Uri returned = data == null ? null : data.getData();
+        boolean outputHasData = request.file != null && request.file.exists() && request.file.length() > 0;
+        ShellMediaCapture.Result outcome = ShellMediaCapture.result(result.getResultCode(), outputHasData, returned != null);
+        if (outcome == ShellMediaCapture.Result.OUTPUT) {
+            request.callback.onReceiveValue(new Uri[] { request.output });
+        } else if (outcome == ShellMediaCapture.Result.RETURNED_URI) {
+            request.callback.onReceiveValue(new Uri[] { returned });
+        } else {
+            if (result.getResultCode() == Activity.RESULT_OK) Toast.makeText(this, R.string.media_capture_empty, Toast.LENGTH_LONG).show();
+            request.callback.onReceiveValue(null);
+        }
+        if (outcome != ShellMediaCapture.Result.OUTPUT && request.file != null) request.file.delete();
+    }
+
+    private void cancelCapture() {
+        CaptureRequest request = captureRequest;
+        captureRequest = null;
+        if (request != null) {
+            if (request.file != null) request.file.delete();
+            request.callback.onReceiveValue(null);
+        }
     }
 
     private final class ShellWebViewClient extends BridgeWebViewClient {
@@ -244,15 +355,15 @@ public class MainActivity extends BridgeActivity {
             boolean video = accepts(accept, "video/");
             boolean capture = params.isCaptureEnabled();
             if (!image && !video) {
-                if (capture) return super.onShowFileChooser(view, callback, new MediaParams(params, new String[] { "image/*" }, true));
-                return super.onShowFileChooser(view, callback, params);
+                if (capture) { startCapture(view, callback, params, false); return true; }
+                return showLibrary(view, callback, params, null, false);
             }
             if (capture && image != video) {
-                String type = image ? "image/*" : "video/*";
-                return super.onShowFileChooser(view, callback, new MediaParams(params, new String[] { type }, true));
+                startCapture(view, callback, params, video);
+                return true;
             }
 
-            // The native picker handles library/multiple selection; Capacitor handles the camera and permissions.
+            // The system picker handles library/multiple selection; capture has its own permission/result launchers.
             List<Integer> labels = new ArrayList<>();
             if (!capture) labels.add(R.string.media_chooser_library);
             if (image) labels.add(R.string.media_chooser_photo);
@@ -266,11 +377,11 @@ public class MainActivity extends BridgeActivity {
                     if (!answered.compareAndSet(false, true)) return;
                     int choice = labels.get(index);
                     if (choice == R.string.media_chooser_photo) {
-                        super.onShowFileChooser(view, callback, new MediaParams(params, new String[] { "image/*" }, true));
+                        startCapture(view, callback, params, false);
                     } else if (choice == R.string.media_chooser_video) {
-                        super.onShowFileChooser(view, callback, new MediaParams(params, new String[] { "video/*" }, true));
+                        startCapture(view, callback, params, true);
                     } else {
-                        super.onShowFileChooser(view, callback, new MediaParams(params, accept, false));
+                        showLibrary(view, callback, params, null, false);
                     }
                 })
                 .setOnDismissListener(dialog -> {
@@ -279,6 +390,11 @@ public class MainActivity extends BridgeActivity {
                 .create();
             mediaChooser.show();
             return true;
+        }
+
+        boolean showLibrary(WebView view, ValueCallback<Uri[]> callback, WebChromeClient.FileChooserParams params, String forcedType, boolean single) {
+            String[] types = forcedType == null ? normalizedAccept(params.getAcceptTypes()) : new String[] { forcedType };
+            return super.onShowFileChooser(view, callback, new MediaParams(params, types, false, single));
         }
 
         void dismissMediaChooser() {
@@ -343,29 +459,46 @@ public class MainActivity extends BridgeActivity {
         return false;
     }
 
+    private static String[] mimeTypes(String[] types) {
+        List<String> result = new ArrayList<>();
+        MimeTypeMap map = MimeTypeMap.getSingleton();
+        for (String type : types) {
+            if (type.startsWith(".")) {
+                String mime = map.getMimeTypeFromExtension(type.substring(1));
+                if (mime != null && !result.contains(mime)) result.add(mime);
+            } else if (type.contains("/") && !result.contains(type)) result.add(type);
+        }
+        return result.toArray(new String[0]);
+    }
+
     private static final class MediaParams extends WebChromeClient.FileChooserParams {
         private final WebChromeClient.FileChooserParams original;
         private final String[] accept;
         private final boolean capture;
+        private final boolean single;
 
-        MediaParams(WebChromeClient.FileChooserParams original, String[] accept, boolean capture) {
+        MediaParams(WebChromeClient.FileChooserParams original, String[] accept, boolean capture, boolean single) {
             this.original = original;
             this.accept = accept;
             this.capture = capture;
+            this.single = single;
         }
 
-        @Override public int getMode() { return capture ? MODE_OPEN : original.getMode(); }
+        @Override public int getMode() { return single || capture ? MODE_OPEN : original.getMode(); }
         @Override public String[] getAcceptTypes() { return accept; }
         @Override public boolean isCaptureEnabled() { return capture; }
         @Override public CharSequence getTitle() { return original.getTitle(); }
         @Override public String getFilenameHint() { return original.getFilenameHint(); }
         @Override public Intent createIntent() {
             Intent intent = original.createIntent();
-            if (accept.length == 1) {
-                intent.setType(accept[0]);
-            } else if (accept.length > 1) {
+            intent.setAction(Intent.ACTION_GET_CONTENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String[] types = mimeTypes(accept);
+            if (types.length == 1) intent.setType(types[0]);
+            else if (types.length > 1) {
                 intent.setType("*/*");
-                intent.putExtra(Intent.EXTRA_MIME_TYPES, accept);
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, types);
             }
             if (!capture && getMode() == MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             return intent;

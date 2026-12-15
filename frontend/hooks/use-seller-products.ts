@@ -9,6 +9,7 @@ export function useSellerProducts(params: Record<string, unknown> = {}) {
 
   const query = useQuery<Product[]>({
     queryKey: ['seller', 'products', queryParams],
+    retry: false,
     queryFn: async () => {
       const searchParams = new URLSearchParams();
       Object.entries(queryParams).forEach(([key, value]) => {
@@ -16,14 +17,15 @@ export function useSellerProducts(params: Record<string, unknown> = {}) {
           searchParams.append(key, String(value));
         }
       });
-      const { data } = await apiClient.get(`/catalog/seller/products?${searchParams.toString()}`);
+      const { data } = await apiClient.get(`/catalog/seller/products?${searchParams.toString()}`, { skipErrorToast: true });
       return normalizeList<Product>(data);
     },
   });
 
   const deleteMutation = useMutation({
+    retry: false,
     mutationFn: async (productId: string) => {
-      return apiClient.delete(`/catalog/seller/products/${productId}`);
+      return apiClient.delete(`/catalog/seller/products/${productId}`, { skipErrorToast: true });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'products'] });
@@ -31,8 +33,9 @@ export function useSellerProducts(params: Record<string, unknown> = {}) {
   });
 
   const updateMutation = useMutation({
+    retry: false,
     mutationFn: async ({ productId, data: updateData }: { productId: string; data: Record<string, unknown> }) => {
-      return apiClient.put(`/catalog/seller/products/${productId}`, updateData);
+      return apiClient.put(`/catalog/seller/products/${productId}`, updateData, { skipErrorToast: true });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'products'] });
@@ -43,6 +46,7 @@ export function useSellerProducts(params: Record<string, unknown> = {}) {
     data: query.data,
     isLoading: query.isLoading,
     isError: query.isError,
+    error: query.error,
     refetch: query.refetch,
     deleteProduct: deleteMutation.mutateAsync,
     updateProduct: (productId: string, data: Record<string, unknown>) =>

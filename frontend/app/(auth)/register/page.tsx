@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { registerWithConfirmSchema, type RegisterWithConfirmFormValues } from '@/lib/validators/auth.schema';
 import { Eye, EyeOff, User, Phone, Mail, Lock, ArrowRight, Loader2, Store, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -55,8 +56,8 @@ function RegisterForm() {
 
       toast.success('Account created! Please sign in to continue.');
       router.push(loginHref);
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'Registration failed. Please try again.');
+    } catch (error: unknown) {
+      toast.error(getApiErrorMessage(error, 'Registration failed. Please try again.'));
     }
   };
 

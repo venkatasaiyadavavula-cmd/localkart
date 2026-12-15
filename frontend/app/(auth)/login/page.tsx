@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { loginFormSchema, type LoginFormWithRememberValues } from '@/lib/validators/auth.schema';
 import { Eye, EyeOff, Phone, Lock, ArrowRight, Loader2, Store, ShoppingBag } from 'lucide-react';
 import { toast } from 'sonner';
+import { getApiErrorMessage } from '@/lib/api/errors';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -65,8 +66,8 @@ function LoginForm() {
           ? redirectParam
           : theme.defaultRedirect;
       router.push(redirect);
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'Login failed. Please try again.');
+    } catch (error: unknown) {
+      toast.error(getApiErrorMessage(error, 'Login failed. Please try again.'));
     }
   };
 
