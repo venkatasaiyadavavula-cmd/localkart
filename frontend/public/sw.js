@@ -2,7 +2,7 @@
  * LocalKart minimal service worker for TWA / PWABuilder.
  * Caches static assets only — never API or dynamic commerce routes.
  */
-const CACHE_VERSION = '2026-08-01';
+const CACHE_VERSION = '2026-12-15';
 const CACHE_NAME = `localkart-static-${CACHE_VERSION}`;
 
 /** Precached on install — static shell assets only (no HTML documents). */
@@ -10,6 +10,7 @@ const PRECACHE_URLS = [
   '/manifest.json',
   '/favicon.ico',
   '/logo.svg',
+  '/icon-512.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/assets/placeholders/product-placeholder.svg',
@@ -50,6 +51,7 @@ function isCacheableStaticAsset(url) {
   if (path === '/manifest.json') return true;
   if (path === '/favicon.ico') return true;
   if (path === '/logo.svg') return true;
+  if (path === '/icon-512.png') return true;
 
   return false;
 }

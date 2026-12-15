@@ -4,6 +4,7 @@ import './globals.css';
 import { Providers } from '@/components/providers/providers';
 import { Toaster } from '@/components/ui/sonner';
 import { AuthGuard } from '@/components/auth/auth-guard';
+import { LogoSplash } from '@/components/pwa/logo-splash';
 import { ServiceWorkerRegistrar } from '@/components/pwa/service-worker-registrar';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -75,10 +76,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)',  color: '#080916' },
-  ],
+  themeColor: '#FF6B35',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -97,6 +95,7 @@ export default function RootLayout({
     >
       <body className="font-sans antialiased">
         <Providers>
+          <LogoSplash />
           <ServiceWorkerRegistrar />
           <AuthGuard>
             {children}

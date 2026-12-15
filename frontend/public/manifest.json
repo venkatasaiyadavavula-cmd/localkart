@@ -4,8 +4,8 @@
   "description": "Kadapa lo local shops nundi online shopping",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#f97316",
+  "background_color": "#FF6B35",
+  "theme_color": "#FF6B35",
   "orientation": "portrait",
   "icons": [
     {
