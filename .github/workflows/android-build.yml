@@ -144,8 +144,12 @@ jobs:
           apk=mobile/android/app/build/outputs/apk/release/app-release.apk
           test -s "$aab"
           test -s "$apk"
-          if ! jarsigner -verify "$aab" >/dev/null 2>&1; then
+          if ! verification=$(LC_ALL=C jarsigner -verify "$aab" 2>/dev/null); then
             echo 'AAB signature verification failed.' >&2
+            exit 1
+          fi
+          if ! grep -Fq 'jar verified' <<<"$verification"; then
+            echo 'AAB is not signed.' >&2
             exit 1
           fi
           sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
