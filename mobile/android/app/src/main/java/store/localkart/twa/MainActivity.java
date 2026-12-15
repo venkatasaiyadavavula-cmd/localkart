@@ -156,7 +156,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         if (shellChromeClient != null) shellChromeClient.dismissMediaChooser();
         for (WebView popup : new ArrayList<>(popups)) destroyPopup(popup);
         super.onDestroy();
