@@ -1,0 +1,33 @@
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000000000;
+  display: grid;
+  place-items: center;
+  /* Tailwind accent-500 and the logo use this orange. */
+  background-color: #FF6B35;
+  pointer-events: none;
+  animation: splash-fade-out 300ms ease-in 700ms both;
+}
+
+.logo {
+  width: clamp(120px, 32vw, 192px);
+  height: auto;
+  object-fit: contain;
+  animation: splash-logo-in 400ms ease-out both;
+}
+
+@keyframes splash-logo-in {
+  from { opacity: 0; transform: scale(0.88); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes splash-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash { display: none; }
+  .logo { animation: none; }
+}
