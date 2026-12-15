@@ -6,7 +6,8 @@ import styles from './logo-splash.module.css';
 
 const SESSION_KEY = 'localkart-splash-seen';
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-const FALLBACK_MS = 1200;
+// 1.2s logo + 0.3s fade, plus a short grace period if CSS events are missed.
+const FALLBACK_MS = 1700;
 
 export function LogoSplash() {
   const [visible, setVisible] = useState(false);
@@ -67,7 +68,7 @@ export function LogoSplash() {
   }, [visible, hide]);
 
   const onOverlayAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
-    // The logo's shorter animation bubbles too; only the overlay's end dismisses it.
+    // The logo finishes earlier; only the overlay's own fade-out dismisses it.
     if (event.target === event.currentTarget) hide();
   };
 
