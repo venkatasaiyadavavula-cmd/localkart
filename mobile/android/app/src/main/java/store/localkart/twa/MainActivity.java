@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -45,7 +46,7 @@ public class MainActivity extends BridgeActivity {
     private ShellChromeClient shellChromeClient;
     private boolean locationServicesWarningShown;
     private final ActivityResultLauncher<String[]> locationPermissionLauncher = registerForActivityResult(
-        new ActivityResultContracts.RequestMultiplePermissions(), result -> shellGeolocation.onPermissionResult(result));
+        new ActivityResultContracts.RequestMultiplePermissions(), this::onLocationPermissionResult);
     private final ShellGeolocation shellGeolocation = new ShellGeolocation(
         new String[] { Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION },
         permission -> ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED,
@@ -166,6 +167,10 @@ public class MainActivity extends BridgeActivity {
             popup.stopLoading();
             popup.destroy();
         }
+    }
+
+    private void onLocationPermissionResult(Map<String, Boolean> result) {
+        shellGeolocation.onPermissionResult(result);
     }
 
     private boolean locationServicesEnabled() {

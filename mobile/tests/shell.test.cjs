@@ -73,6 +73,7 @@ test('native Back, popups, external links and system bars are wired', () => {
   assert.match(main, /Intent\.ACTION_VIEW/);
   assert.match(main, /shellGeolocation\.show\(origin/);
   assert.match(main, /new ActivityResultContracts\.RequestMultiplePermissions\(\)/);
+  assert.match(main, /this::onLocationPermissionResult/);
   assert.match(main, /locationPermissionLauncher::launch/);
   assert.match(main, /callback\.invoke\(origin, allowed, false\)/);
   assert.doesNotMatch(main, /super\.onGeolocationPermissionsShowPrompt/);
