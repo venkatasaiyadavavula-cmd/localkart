@@ -76,9 +76,9 @@ export default async function SellerDashboardLayout({
     <SellerSuspendedGate>
       <div className="flex min-h-screen bg-muted/20">
         <SellerSidebar />
-        <div className="flex flex-1 flex-col lg:pl-64">
+        <div className="flex min-w-0 flex-1 flex-col lg:pl-64">
           <SellerHeader />
-          <main className="flex-1 p-4 pb-20 md:p-6 md:pb-8 lg:p-8">{children}</main>
+          <main className="min-w-0 flex-1 p-4 pb-20 md:p-6 md:pb-8 lg:p-8">{children}</main>
         </div>
       </div>
     </SellerSuspendedGate>

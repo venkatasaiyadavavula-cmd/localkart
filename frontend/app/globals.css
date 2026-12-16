@@ -455,7 +455,6 @@
 }
 
 @media (max-width: 640px) {
-  body { overflow-x: hidden; }
   button, a { min-height: 36px; }
 }
 

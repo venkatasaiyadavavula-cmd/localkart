@@ -173,9 +173,9 @@ export default function CheckoutPage() {
         </div>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
         {/* Left Column - Address & Payment */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {/* Delivery Address */}
           <Card>
             <CardContent className="p-6">
@@ -357,7 +357,7 @@ export default function CheckoutPage() {
         </div>
 
         {/* Right Column - Order Summary */}
-        <div className="lg:col-span-1">
+        <div className="min-w-0 lg:col-span-1">
           <Card className="sticky top-24">
             <CardContent className="p-6">
               <h2 className="font-heading text-lg font-semibold">Order Summary</h2>

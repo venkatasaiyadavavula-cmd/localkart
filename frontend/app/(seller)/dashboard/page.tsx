@@ -103,14 +103,14 @@ export default function SellerDashboardPage() {
       </Link>
 
       <div className="bg-white border-b px-4 pt-4 pb-3 sticky top-0 z-20">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div className="min-w-0">
+            <h1 className="break-words text-xl font-bold text-gray-900 [overflow-wrap:anywhere]">
               👋 {data?.shopName || shop?.name || 'My Shop'}
             </h1>
             <p className="text-xs text-gray-500">Here&apos;s your store overview</p>
           </div>
-          <Link href="/dashboard/products/new">
+          <Link href="/dashboard/products/new" className="shrink-0">
             <button className="flex items-center gap-1.5 bg-primary text-white text-xs font-bold px-3 py-2 rounded-xl">
               <Plus className="h-3.5 w-3.5" /> Add Product
             </button>
