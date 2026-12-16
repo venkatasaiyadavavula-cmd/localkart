@@ -218,21 +218,21 @@ export default function ProductDetailPage() {
           </div>
 
           {/* Product Info */}
-          <div className="bg-white lg:rounded-2xl p-4 lg:p-6 mt-2 lg:mt-0">
-            <Link href={`/shop/${product.shop?.slug}`} className="inline-flex items-center gap-2 text-xs text-primary font-semibold bg-primary/10 px-3 py-1.5 rounded-full mb-3 hover:bg-primary/20 transition-colors">
-              <Store className="h-3.5 w-3.5" />
-              {product.shop?.name}
+          <div className="min-w-0 bg-white lg:rounded-2xl p-4 lg:p-6 mt-2 lg:mt-0">
+            <Link href={`/shop/${product.shop?.slug}`} className="inline-flex max-w-full items-center gap-2 text-xs text-primary font-semibold bg-primary/10 px-3 py-1.5 rounded-full mb-3 hover:bg-primary/20 transition-colors">
+              <Store className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{product.shop?.name}</span>
               {product.shop?.isCurrentlyOpen !== undefined && (
-                <ShopOpenBadge isOpen={product.shop.isCurrentlyOpen} />
+                <span className="shrink-0"><ShopOpenBadge isOpen={product.shop.isCurrentlyOpen} /></span>
               )}
               {product.shop?.distance && (
-                <span className="flex items-center gap-0.5 text-gray-500">
+                <span className="flex shrink-0 items-center gap-0.5 text-gray-500">
                   <MapPin className="h-3 w-3" /> {formatDistance(product.shop.distance)}
                 </span>
               )}
             </Link>
 
-            <h1 className="text-xl lg:text-2xl font-bold text-gray-900 leading-tight mb-2">{product.name}</h1>
+            <h1 className="break-words text-xl lg:text-2xl font-bold text-gray-900 leading-tight mb-2 [overflow-wrap:anywhere]">{product.name}</h1>
 
             <div className="flex items-center gap-3 mb-4">
               <div className="flex items-center gap-1.5 bg-green-50 px-2.5 py-1 rounded-lg">
@@ -289,7 +289,7 @@ export default function ProductDetailPage() {
             </div>
 
             <div className="flex gap-3 mb-5">
-              <Button size="lg" variant="outline" className="flex-1 border-primary text-primary hover:bg-primary/5 font-bold" onClick={handleAddToCart} disabled={cartLoading || !canOrder}>
+              <Button size="lg" variant="outline" className="min-w-0 flex-1 border-primary px-3 text-primary hover:bg-primary/5 font-bold sm:px-8" onClick={handleAddToCart} disabled={cartLoading || !canOrder}>
                 {shopClosed ? (
                   <span className="flex items-center gap-2"><Clock className="h-4 w-4" /> Shop Closed</span>
                 ) : addedToCart ? (
@@ -298,7 +298,7 @@ export default function ProductDetailPage() {
                   <span className="flex items-center gap-2"><ShoppingBag className="h-4 w-4" /> Add to Cart</span>
                 )}
               </Button>
-              <Button size="lg" className="flex-1 bg-orange-500 hover:bg-orange-600 font-bold" onClick={handleBuyNow} disabled={isBuyNowLoading || cartLoading || !canOrder}>
+              <Button size="lg" className="min-w-0 flex-1 bg-orange-500 px-3 hover:bg-orange-600 font-bold sm:px-8" onClick={handleBuyNow} disabled={isBuyNowLoading || cartLoading || !canOrder}>
                 {shopClosed ? 'Shop Closed' : 'Buy Now'}
               </Button>
             </div>
@@ -327,7 +327,7 @@ export default function ProductDetailPage() {
           <Tabs defaultValue="description" className="w-full">
             <TabsList className="w-full justify-start border-b bg-transparent p-0 h-auto rounded-none">
               {['description', 'specifications', 'reviews'].map((tab) => (
-                <TabsTrigger key={tab} value={tab} className="capitalize rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:bg-transparent px-5 py-3 text-sm font-semibold">
+                <TabsTrigger key={tab} value={tab} className="min-w-0 flex-1 capitalize rounded-none border-b-2 border-transparent px-2 py-3 text-sm font-semibold data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:bg-transparent sm:flex-none sm:px-5">
                   {tab === 'reviews' ? `Reviews (${product.reviewCount || 0})` : tab.charAt(0).toUpperCase() + tab.slice(1)}
                 </TabsTrigger>
               ))}

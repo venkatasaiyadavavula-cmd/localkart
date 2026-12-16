@@ -4,7 +4,8 @@
   "scripts": {
     "test": "playwright test",
     "test:desktop": "playwright test --project=desktop",
-    "test:mobile": "playwright test --project=mobile"
+    "test:mobile": "playwright test --project=mobile",
+    "test:overflow": "playwright test --config=playwright.local.config.ts tests/mobile-horizontal-overflow.spec.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
