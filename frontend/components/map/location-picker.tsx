@@ -8,6 +8,7 @@ import { Search, MapPin, Loader2 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { geolocationErrorMessage, requestCurrentLocation } from '@/lib/geolocation';
 import { buildLocationSearchQuery, locationSearchError } from '@/lib/location-search';
+import { CARTO_ATTRIBUTION, getCartoTileUrl } from '@/lib/carto-basemaps';
 
 // Dynamic import - SSR disable cheyyadam
 const MapContainer = dynamic(
@@ -218,8 +219,8 @@ export function LocationPicker({ open, onClose, onSelect, defaultLocation, title
                 style={{ height: '100%', width: '100%' }}
               >
                 <TileLayer
-                  attribution='&copy; OpenStreetMap'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  attribution={CARTO_ATTRIBUTION}
+                  url={getCartoTileUrl()}
                 />
                 <MapClickHandler onMapClick={applyPosition} center={recenterTarget} />
                 <Marker

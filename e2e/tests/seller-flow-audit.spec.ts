@@ -26,7 +26,7 @@ async function mock(page: Page, options: MockOptions = {}) {
       }
       return route.fulfill({ json: { display_name: 'Reverse lookup', address: {} }, headers: { 'access-control-allow-origin': '*' } });
     }
-    if (url.hostname.endsWith('tile.openstreetmap.org') || url.hostname === 'cdnjs.cloudflare.com') return route.fulfill({ status: 204 });
+    if (url.hostname.endsWith('basemaps.cartocdn.com') || url.hostname.endsWith('tile.openstreetmap.org') || url.hostname === 'cdnjs.cloudflare.com') return route.fulfill({ status: 204 });
     if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return route.abort();
     if (url.pathname.startsWith('/mock-storage/')) return route.fulfill({ status: 200, body: '' });
     if (url.pathname.startsWith('/mock-public/')) return route.fulfill({ status: 204 });
@@ -116,6 +116,7 @@ test('shop pin is required, search uses the entered city and submits explicit co
   await expect(page.getByText('Please pin your shop location on the map before continuing')).toBeVisible();
   await page.getByRole('button', { name: 'Pin Your Shop Location' }).click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.leaflet-control-attribution')).toContainText('© OpenStreetMap contributors, © CARTO');
   await expect(dialog.getByRole('button', { name: 'Confirm Location' })).toBeDisabled();
   await dialog.getByPlaceholder('Search for area, street...').fill('Dwaraka Nagar');
   await dialog.getByRole('button', { name: 'Search location' }).click();

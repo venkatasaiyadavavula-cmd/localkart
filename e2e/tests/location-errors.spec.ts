@@ -19,11 +19,14 @@ async function setup(page: Page, mode: Mode, checkout = false) {
     if (url.pathname.startsWith('/api/v1/')) {
       const data = url.pathname.endsWith('/location/check-serviceability')
         ? { serviceable: true, shopsCount: 1, maxDistance: 1, deliveryCharge: 0 }
-        : [];
-      return route.fulfill({ json: { data } });
+        : url.pathname.endsWith('/orders/mock-order')
+          ? { id: 'mock-order', orderNumber: 'MOCK', status: 'confirmed', items: [], deliveryAddress: { name: 'Mock', address: 'Mock Street', city: 'Kadapa', latitude: 14.4673, longitude: 78.8242 }, shop: { name: 'Mock Shop', latitude: 14.47, longitude: 78.83 } }
+          : [];
+      return route.fulfill({ json: { data }, headers: { 'access-control-allow-origin': '*' } });
     }
+    if (url.pathname.startsWith('/socket.io/')) return route.abort();
     if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return route.continue();
-    if (url.hostname.endsWith('tile.openstreetmap.org') || url.hostname === 'cdnjs.cloudflare.com') {
+    if (url.hostname.endsWith('basemaps.cartocdn.com') || url.hostname.endsWith('tile.openstreetmap.org') || url.hostname === 'cdnjs.cloudflare.com') {
       return route.fulfill({ status: 204 });
     }
     return route.abort();
@@ -129,6 +132,11 @@ test('the shared checkout/shop picker exposes GPS errors and supports manual map
   await expect(dialog.getByRole('alert')).toContainText(/permission was denied.*search for an area/i);
   const map = dialog.locator('.leaflet-container');
   await expect(map).toBeVisible();
+  await expect(map.locator('.leaflet-control-attribution')).toContainText('© OpenStreetMap contributors, © CARTO');
+  const tile = map.locator('img.leaflet-tile').first();
+  await expect(tile).toHaveAttribute('src', /basemaps\.cartocdn\.com/);
+  const tileUrl = new URL((await tile.getAttribute('src'))!);
+  expect(tileUrl.searchParams.get('key')).toBe(process.env.NEXT_PUBLIC_CARTO_BASEMAPS_KEY?.trim() || null);
   await map.click({ position: { x: 95, y: 100 } });
   await dialog.getByRole('button', { name: /confirm location/i }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localkart-location') || '{}').state?.location?.source)).toBe('manual');
@@ -149,4 +157,39 @@ test('the shared picker recenters on GPS coordinates far from its default', asyn
   })).toBe(true);
   await dialog.getByRole('button', { name: /confirm location/i }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('localkart-location') || '{}').state?.location?.latitude)).toBe(17.6868);
+});
+
+test('live tracking uses CARTO tiles and keeps attribution clear of the map overlay', async ({ page }) => {
+  await setup(page, 'success', true);
+  const tiles: string[] = [];
+  const warnings: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.hostname.endsWith('basemaps.cartocdn.com')) tiles.push(url.href);
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'warning' && message.text().includes('NEXT_PUBLIC_CARTO_BASEMAPS_KEY')) warnings.push(message.text());
+  });
+  await page.goto('/orders/track?id=mock-order', { waitUntil: 'domcontentloaded' });
+  const map = page.locator('.leaflet-container');
+  await expect(map).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
+  const attribution = map.locator('.leaflet-control-attribution');
+  await expect(attribution).toContainText('© OpenStreetMap contributors, © CARTO');
+  await expect(attribution.getByRole('link', { name: 'CARTO' })).toBeVisible();
+  await expect.poll(() => tiles.length).toBeGreaterThan(0);
+  expect(tiles.every((tile) => new URL(tile).pathname.startsWith('/rastertiles/voyager/'))).toBe(true);
+  const key = process.env.NEXT_PUBLIC_CARTO_BASEMAPS_KEY?.trim();
+  if (key) {
+    expect(tiles.every((tile) => new URL(tile).searchParams.get('key') === key)).toBe(true);
+    expect(warnings).toHaveLength(0);
+  } else {
+    expect(tiles.every((tile) => !new URL(tile).searchParams.has('key'))).toBe(true);
+    expect(warnings).toHaveLength(1);
+  }
+  const overlay = page.getByText('Shop & your location · Live GPS activates when out for delivery').locator('..');
+  await expect(overlay).toBeVisible();
+  const attributionBox = await attribution.boundingBox();
+  const overlayBox = await overlay.boundingBox();
+  expect(attributionBox && overlayBox && attributionBox.y >= overlayBox.y + overlayBox.height).toBe(true);
 });

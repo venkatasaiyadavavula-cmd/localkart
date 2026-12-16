@@ -314,7 +314,7 @@ function TrackOrderContent() {
                 </div>
               )}
               {!isOutForDelivery && !isDelivered && (
-                <div className="absolute bottom-3 left-3 right-3 rounded-2xl bg-white/90 px-3 py-2 backdrop-blur-sm">
+                <div className="absolute bottom-8 left-3 right-3 rounded-2xl bg-white/90 px-3 py-2 backdrop-blur-sm">
                   <p className="text-[11px] font-semibold text-gray-600">
                     <Store className="mr-1 inline h-3 w-3" />
                     Shop & your location · Live GPS activates when out for delivery
