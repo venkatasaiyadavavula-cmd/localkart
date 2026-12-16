@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { CARTO_ATTRIBUTION, getCartoTileUrl } from '@/lib/carto-basemaps';
 
 interface Props {
   deliveryLocation?: { latitude: number; longitude: number } | null;
@@ -97,10 +98,11 @@ export default function TrackingMap({
 
     const map = L.map(divRef.current, {
       zoomControl: true,
-      attributionControl: false,
+      attributionControl: true,
     }).setView([centerLat, centerLng], 14);
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    L.tileLayer(getCartoTileUrl(), {
+      attribution: CARTO_ATTRIBUTION,
       maxZoom: 19,
     }).addTo(map);
 
