@@ -34,6 +34,12 @@ export class User {
   @Column({ nullable: true })
   password: string;
 
+  @Column({ type: 'boolean', nullable: true })
+  mustChangePassword: boolean | null;
+
+  @Column({ type: 'integer', nullable: true })
+  sessionVersion: number | null;
+
   @Column({ type: 'enum', enum: UserRole, default: UserRole.CUSTOMER })
   role: UserRole;
 

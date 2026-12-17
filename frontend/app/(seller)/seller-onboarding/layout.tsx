@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { SellerOnboardingGate } from '@/components/seller/seller-onboarding-gate';
 import { SellerShopStatusScreen } from '@/components/seller/seller-shop-status-screen';
 import { getServerSession, hasAccessTokenCookie } from '@/lib/auth';
+import { buildForcedPasswordUrl } from '@/lib/auth-routes';
 import { authTrace } from '@/lib/auth-trace';
 import {
   resolveSellerShopContext,
@@ -26,6 +27,8 @@ export default async function SellerOnboardingLayout({
     }
     return <SellerOnboardingGate>{children}</SellerOnboardingGate>;
   }
+
+  if (session.user.mustChangePassword === true) redirect(buildForcedPasswordUrl({ intent: 'seller', redirect: '/seller-onboarding' }));
 
   // Authenticated customers without a shop are expected here — role upgrades after createShop.
   const ctx = resolveSellerShopContext(session.user);

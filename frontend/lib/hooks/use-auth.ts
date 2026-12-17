@@ -11,6 +11,7 @@ interface User {
   email?: string;
   role: 'customer' | 'seller' | 'admin';
   isPhoneVerified: boolean;
+  mustChangePassword?: boolean;
   profileImage?: string;
   shopId?: string;
 }

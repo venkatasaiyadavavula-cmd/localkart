@@ -17,6 +17,9 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { CommissionRatesModule } from '../catalog/commission-rates.module';
 import { SellerModule } from '../seller/seller.module';
 import { AdCampaignService } from '../seller/ad-campaign.service';
+import { StaffMember } from '../../core/entities/staff-member.entity';
+import { AdminPasswordResetAudit } from '../../core/entities/admin-password-reset-audit.entity';
+import { AdminPasswordResetService } from './admin-password-reset.service';
 
 @Module({
   imports: [
@@ -29,13 +32,15 @@ import { AdCampaignService } from '../seller/ad-campaign.service';
       ReturnRequest,
       Subscription,
       Category,
+      StaffMember,
+      AdminPasswordResetAudit,
     ]),
     NotificationsModule,
     CommissionRatesModule,
     SellerModule,
   ],
   controllers: [AdminController],
-  providers: [AdminService, ModerationService, CommissionService, FraudDetectionService],
+  providers: [AdminService, ModerationService, CommissionService, FraudDetectionService, AdminPasswordResetService],
   exports: [AdminService],
 })
 export class AdminModule {}

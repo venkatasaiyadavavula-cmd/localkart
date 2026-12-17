@@ -7,6 +7,7 @@ import { Repository } from 'typeorm';
 import { User } from '../../../core/entities/user.entity';
 import { StaffMember, StaffStatus } from '../../../core/entities/staff-member.entity';
 import { resolveStaffPermissions } from '../../seller/staff-permissions';
+import { sessionVersionMatches } from '../../../core/utils/password-security';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -38,6 +39,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       if (!staff) {
         throw new UnauthorizedException('Staff account not found or inactive');
       }
+      if (!sessionVersionMatches(payload.sv, staff.sessionVersion)) {
+        throw new UnauthorizedException('Session revoked. Please sign in again.');
+      }
 
       return {
         id: staff.id,
@@ -47,6 +51,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         shopId: staff.shopId,
         shopName: staff.shop?.name,
         name: staff.name,
+        mustChangePassword: staff.mustChangePassword === true,
         permissions: resolveStaffPermissions(staff.role),
       };
     }
@@ -58,6 +63,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user) {
       throw new UnauthorizedException('User not found or inactive');
     }
+    if (!sessionVersionMatches(payload.sv, user.sessionVersion)) {
+      throw new UnauthorizedException('Session revoked. Please sign in again.');
+    }
 
     return {
       id: user.id,
@@ -65,6 +73,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: user.email,
       role: user.role,
       name: user.name,
+      mustChangePassword: user.mustChangePassword === true,
     };
   }
 }

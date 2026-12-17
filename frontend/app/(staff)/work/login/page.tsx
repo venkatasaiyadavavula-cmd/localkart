@@ -26,6 +26,10 @@ export default function WorkLoginPage() {
       await login(staffId, password);
       const handle = formatWorkerHandle(staffId);
       const session = useStaffAuth.getState().staff;
+      if (session?.mustChangePassword === true) {
+        router.replace('/work/set-password');
+        return;
+      }
       toast.success(`Welcome ${session?.name ?? 'back'}! Signed in as ${handle}`);
       router.push('/work');
     } catch (err: any) {

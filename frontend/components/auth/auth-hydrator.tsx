@@ -21,6 +21,7 @@ export function AuthHydrator() {
           email?: string;
           role: 'customer' | 'seller' | 'admin';
           isPhoneVerified?: boolean;
+          mustChangePassword?: boolean;
           profileImage?: string;
           address?: string;
           shopId?: string;
@@ -37,6 +38,7 @@ export function AuthHydrator() {
           email: profile.email ?? user?.email,
           role: profile.role ?? 'customer',
           isPhoneVerified: profile.isPhoneVerified ?? false,
+          mustChangePassword: profile.mustChangePassword === true,
           profileImage: profile.profileImage ?? user?.profileImage,
           shopId: profile.shop?.id ?? profile.shopId ?? user?.shopId,
           address: profile.address ?? user?.address,

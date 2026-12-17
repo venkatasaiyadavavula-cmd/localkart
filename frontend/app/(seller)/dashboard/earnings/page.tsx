@@ -55,7 +55,7 @@ export default function EarningsPage() {
         <h1 className="text-xl font-black text-gray-900" style={{ fontFamily: 'var(--font-display)' }}>
           Weekly Earnings
         </h1>
-        <p className="text-sm text-gray-400 mt-0.5">WhatsApp summary sent every Friday 9 PM</p>
+        <p className="text-sm text-gray-400 mt-0.5">Weekly earnings are available here. WhatsApp summaries are only sent when enabled.</p>
       </div>
 
       {/* This week summary */}

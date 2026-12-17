@@ -7,6 +7,7 @@ import { SellerShopStatusScreen } from '@/components/seller/seller-shop-status-s
 import { getServerSession, hasAccessTokenCookie } from '@/lib/auth';
 import { authTrace } from '@/lib/auth-trace';
 import { resolveSellerShopContext } from '@/lib/seller-shop-routing';
+import { buildForcedPasswordUrl } from '@/lib/auth-routes';
 
 export const metadata: Metadata = {
   title: {
@@ -31,6 +32,8 @@ export default async function SellerDashboardLayout({
     // Cookie present but profile could not be validated (transient API failure).
     // Defer to client AuthGuard instead of falsely redirecting a logged-in seller.
     authTrace('seller-layout', { action: 'defer-client', reason: 'session-unresolved' });
+  } else if (session.user.mustChangePassword === true) {
+    redirect(buildForcedPasswordUrl({ intent: 'seller', redirect: '/dashboard' }));
   } else if (session.user.role !== 'seller') {
     authTrace('seller-layout', { action: 'redirect-onboarding', role: session.user.role });
     redirect('/seller-onboarding');

@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/hooks/use-auth';
 import { Loader2 } from 'lucide-react';
-import { buildLoginUrl } from '@/lib/auth-routes';
+import { buildForcedPasswordUrl, buildLoginUrl, isForcedPasswordPath } from '@/lib/auth-routes';
 import { isCustomerProtectedRoute } from '@/lib/customer-protected-routes';
 import { authTrace } from '@/lib/auth-trace';
 
@@ -85,6 +85,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   );
 
   const isWorkRoute = pathname.startsWith('/work');
+  const isForcedRoute = isForcedPasswordPath(pathname);
   const isSellerRoute = sellerRoutes.some((route) => matchesRoute(pathname, route));
   const isAdminRoute = adminRoutes.some((route) => matchesRoute(pathname, route));
 
@@ -147,6 +148,20 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       role: user?.role ?? null,
     });
 
+    if (isAuthenticated && user?.mustChangePassword === true && !isForcedRoute) {
+      const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const redirect = pathname === '/login' ? search?.get('redirect') : `${pathname}${search?.toString() ? `?${search}` : ''}`;
+      router.replace(buildForcedPasswordUrl({ intent: pathname.startsWith('/dashboard') || pathname.startsWith('/seller') || search?.get('intent') === 'seller' ? 'seller' : undefined, redirect }));
+      return;
+    }
+
+    if (isForcedRoute) {
+      if (!isAuthenticated) router.replace('/login');
+      else if (user?.mustChangePassword !== true) router.replace(user?.role === 'seller' ? '/seller-onboarding' : user?.role === 'admin' ? '/admin' : '/');
+      else setAuthResolved(true);
+      return;
+    }
+
     if (!isAuthenticated && !isPublicRoute && !isAuthPage) {
       const intent = isSellerIntentPath(pathname) ? 'seller' : 'customer';
       const redirectPath =
@@ -176,6 +191,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     setAuthResolved(true);
   }, [
     isWorkRoute,
+    isForcedRoute,
     isSellerRoute,
     isAdminRoute,
     _hasHydrated,
@@ -194,7 +210,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (staffOnOwnerRoute) {
+  if (staffOnOwnerRoute || (isForcedRoute && (!isAuthenticated || user?.mustChangePassword !== true)) || (isAuthenticated && user?.mustChangePassword === true && !isForcedRoute)) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />

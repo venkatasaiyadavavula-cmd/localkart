@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { authTrace } from '@/lib/auth-trace';
+import { buildForcedPasswordUrl } from '@/lib/auth-routes';
 
 export interface SessionUser {
   id: string;
@@ -8,6 +9,7 @@ export interface SessionUser {
   phone: string;
   email?: string;
   role: 'customer' | 'seller' | 'admin';
+  mustChangePassword?: boolean;
   shopId?: string;
   shopName?: string | null;
   shopStatus?: string | null;
@@ -109,6 +111,7 @@ export async function requireAuth() {
   if (!session) {
     redirect('/login');
   }
+  if (session.user.mustChangePassword === true) redirect(buildForcedPasswordUrl());
   return session;
 }
 
@@ -117,6 +120,7 @@ export async function requireRole(role: 'seller' | 'admin') {
   if (!session) {
     redirect('/login');
   }
+  if (session.user.mustChangePassword === true) redirect(buildForcedPasswordUrl());
   if (session.user.role !== role) {
     redirect('/');
   }

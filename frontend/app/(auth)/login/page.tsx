@@ -20,6 +20,7 @@ import {
   parseAuthIntent,
   preserveAuthQuery,
   SELLER_ONBOARDING_PATH,
+  buildForcedPasswordUrl,
 } from '@/lib/auth-routes';
 
 type LoginFormData = LoginFormWithRememberValues;
@@ -51,6 +52,10 @@ function LoginForm() {
   const onSubmit = async (data: LoginFormData) => {
     try {
       await login(data.phone, data.password, data.rememberMe);
+      if (useAuthStore.getState().user?.mustChangePassword === true) {
+        router.replace(buildForcedPasswordUrl({ intent, redirect: redirectParam }));
+        return;
+      }
       toast.success(intent === 'seller' ? 'Welcome back, Seller!' : 'Welcome back!');
 
       if (intent === 'seller') {

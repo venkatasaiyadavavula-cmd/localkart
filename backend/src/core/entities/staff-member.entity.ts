@@ -44,6 +44,12 @@ export class StaffMember {
   @Column()
   passwordHash: string;
 
+  @Column({ type: 'boolean', nullable: true })
+  mustChangePassword: boolean | null;
+
+  @Column({ type: 'integer', nullable: true })
+  sessionVersion: number | null;
+
   @Column({ type: 'enum', enum: StaffRole })
   role: StaffRole;
 

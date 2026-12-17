@@ -9,7 +9,10 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  Header,
+  ParseUUIDPipe,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { AdminService } from './admin.service';
 import { ModerationService } from './moderation.service';
 import { CommissionService } from './commission.service';
@@ -20,6 +23,9 @@ import { Roles } from '../../core/decorators/roles.decorator';
 import { UserRole } from '../../core/entities/user.entity';
 import { AdCampaignService } from '../seller/ad-campaign.service';
 import { ReadThrottle } from '../../core/decorators/read-throttle.decorator';
+import { CurrentUser } from '../../core/decorators/current-user.decorator';
+import { AdminPasswordResetService } from './admin-password-reset.service';
+import { AdminPasswordResetDto, AdminUsersQueryDto } from './dto/admin-password-reset.dto';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -31,6 +37,7 @@ export class AdminController {
     private readonly commissionService: CommissionService,
     private readonly fraudDetectionService: FraudDetectionService,
     private readonly adCampaignService: AdCampaignService,
+    private readonly passwordResetService: AdminPasswordResetService,
   ) {}
 
   // Dashboard
@@ -67,6 +74,25 @@ export class AdminController {
       dateFrom,
       dateTo,
     });
+  }
+
+  @ReadThrottle()
+  @Get('users')
+  listUsers(@Query() query: AdminUsersQueryDto) {
+    return this.passwordResetService.listUsers(query);
+  }
+
+  @Throttle({ auth: { limit: 5, ttl: 60000 } })
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  @HttpCode(HttpStatus.OK)
+  @Post('users/:id/reset-password')
+  resetUserPassword(
+    @CurrentUser() admin: { id: string; role: string },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AdminPasswordResetDto,
+  ) {
+    return this.passwordResetService.resetPassword(admin, id, dto?.role);
   }
 
   // Shop Moderation

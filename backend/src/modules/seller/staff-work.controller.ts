@@ -1,5 +1,5 @@
 import {
-  Controller, Get, Post, Put, Param, Body, Query, UseGuards,
+  Controller, Get, Post, Put, Param, Body, Query, UseGuards, Header, ForbiddenException,
 } from '@nestjs/common';
 import { StaffWorkService } from './staff-work.service';
 import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
@@ -12,16 +12,28 @@ import { SearchQueryDto } from '../catalog/dto/search-query.dto';
 import { UpdateOrderStatusDto } from '../orders/dto/update-order-status.dto';
 import { UpdateDeliveryLocationDto } from '../orders/dto/update-delivery-location.dto';
 import { ReadThrottle } from '../../core/decorators/read-throttle.decorator';
+import { ChangePasswordDto } from '../auth/dto/change-password.dto';
+import { StaffService } from './staff.service';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('staff/work')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 export class StaffWorkController {
-  constructor(private readonly staffWorkService: StaffWorkService) {}
+  constructor(private readonly staffWorkService: StaffWorkService, private readonly staffService: StaffService) {}
 
   @ReadThrottle()
   @Get('me')
   getProfile(@CurrentUser() user: any) {
     return this.staffWorkService.getProfile(user);
+  }
+
+  @Throttle({ auth: { limit: 10, ttl: 60000 } })
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  @Post(['password', 'change-password'])
+  changePassword(@CurrentUser() user: any, @Body() dto: ChangePasswordDto) {
+    if (user.role !== 'staff') throw new ForbiddenException('Staff access required');
+    return this.staffService.changePassword(user.id, dto);
   }
 
   @ReadThrottle()

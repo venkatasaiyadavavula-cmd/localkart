@@ -1,6 +1,27 @@
 export type AuthIntent = 'customer' | 'seller';
 
 export const SELLER_ONBOARDING_PATH = '/seller-onboarding';
+export const FORCED_PASSWORD_PATH = '/set-password';
+
+export function isForcedPasswordPath(path: string) {
+  return path === FORCED_PASSWORD_PATH || path === '/change-password';
+}
+
+export function safeAuthRedirect(value?: string | null): string | undefined {
+  if (!value?.startsWith('/') || value.startsWith('//') || value.includes('\\')) return undefined;
+  const path = value.split(/[?#]/, 1)[0];
+  if (isForcedPasswordPath(path) || ['/login', '/register', '/forgot-password', '/work/login', '/work/set-password'].includes(path)) return undefined;
+  return value;
+}
+
+export function buildForcedPasswordUrl(options?: { intent?: AuthIntent; redirect?: string | null }) {
+  const params = new URLSearchParams();
+  if (options?.intent) params.set('intent', options.intent);
+  const redirect = safeAuthRedirect(options?.redirect);
+  if (redirect) params.set('redirect', redirect);
+  const query = params.toString();
+  return query ? `${FORCED_PASSWORD_PATH}?${query}` : FORCED_PASSWORD_PATH;
+}
 
 export function buildLoginUrl(options?: {
   intent?: AuthIntent;

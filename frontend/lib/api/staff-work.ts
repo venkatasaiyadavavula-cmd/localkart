@@ -17,6 +17,11 @@ export const staffWorkApi = {
     return unwrapApiData(data);
   },
 
+  async changePassword(newPassword: string) {
+    const { data } = await staffClient().post('/staff/work/password', { newPassword });
+    return unwrapApiData(data);
+  },
+
   async getProducts(params: Record<string, string> = {}) {
     const qs = new URLSearchParams(params).toString();
     const { data } = await staffClient().get(`/staff/work/products?${qs}`);

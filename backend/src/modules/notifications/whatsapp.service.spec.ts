@@ -27,6 +27,24 @@ describe('WhatsApp resilience (providers are mocked)', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('disabled OTP actions fail clearly without calling a provider', async () => {
+    const whatsapp = { sendOtpMessage: jest.fn() };
+    const repo = { findOne: jest.fn(), query: jest.fn() };
+    const auth = new AuthService(repo as any, {} as any, whatsapp as any, {} as any);
+    await expect(auth.sendOtp({ phone: '9876543210' })).rejects.toThrow('WhatsApp verification is unavailable');
+    await expect(auth.verifyOtp({ phone: '9876543210', otp: '123456' })).rejects.toThrow('WhatsApp verification is unavailable');
+    await expect(auth.resetPassword({ phone: '9876543210', otp: '123456', newPassword: 'unused-value' })).rejects.toThrow('WhatsApp verification is unavailable');
+    expect(whatsapp.sendOtpMessage).not.toHaveBeenCalled();
+    expect(repo.query).not.toHaveBeenCalled();
+  });
+
+  it('does not report success for undefined provider results', async () => {
+    process.env.WHATSAPP_ENABLED = 'true';
+    const provider = { sendOrderStatusUpdate: jest.fn().mockResolvedValue(undefined) };
+    const service = new NotificationsService({} as any, {} as any, provider as any);
+    await expect(service.sendOrderStatusWhatsApp('+919876543210', 'Customer', 'LK1', 'confirmed')).resolves.toBe(false);
+  });
+
   it('returns false rather than throwing when the enabled provider fails', async () => {
     process.env.WHATSAPP_ENABLED = 'true';
     process.env.WHATSAPP_TOKEN = 'mock-token';
@@ -38,6 +56,7 @@ describe('WhatsApp resilience (providers are mocked)', () => {
   });
 
   it('notifications wrapper catches synchronous and asynchronous provider failures', async () => {
+    process.env.WHATSAPP_ENABLED = 'true';
     const provider = {
       sendOrderPlacedWithScamWarning: jest.fn(() => { throw new Error('provider unavailable'); }),
       sendOrderStatusUpdate: jest.fn().mockRejectedValue(new Error('provider unavailable')),
@@ -47,7 +66,15 @@ describe('WhatsApp resilience (providers are mocked)', () => {
     await expect(service.sendOrderStatusWhatsApp('+919876543210', 'Customer', 'LK1', 'confirmed')).resolves.toBe(false);
   });
 
-  it('WhatsApp-dependent login action reports failure instead of success', async () => {
+  it('wrapper does not call a provider when WhatsApp is off', async () => {
+    const provider = { sendOrderStatusUpdate: jest.fn().mockResolvedValue(true) };
+    const service = new NotificationsService({} as any, {} as any, provider as any);
+    await expect(service.sendOrderStatusWhatsApp('+919876543210', 'Customer', 'LK1', 'confirmed')).resolves.toBe(false);
+    expect(provider.sendOrderStatusUpdate).not.toHaveBeenCalled();
+  });
+
+  it('WhatsApp-dependent login action reports provider failure instead of success', async () => {
+    process.env.WHATSAPP_ENABLED = 'true';
     const userRepository = { findOne: jest.fn().mockResolvedValue({ id: 'user' }), query: jest.fn().mockResolvedValue([]) };
     const whatsapp = { sendOtpMessage: jest.fn().mockResolvedValue(false) };
     const auth = new AuthService(userRepository as any, {} as any, whatsapp as any, {} as any);

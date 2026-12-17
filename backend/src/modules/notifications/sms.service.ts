@@ -10,7 +10,7 @@ export class SmsService {
       this.fast2smsApiKey = process.env.FAST2SMS_API_KEY;
       this.logger.log('Fast2SMS configured successfully.');
     } else {
-      this.logger.warn('Fast2SMS API key not configured. SMS will be logged only.');
+      this.logger.warn('Fast2SMS API key not configured. SMS will not be sent.');
     }
   }
 
@@ -41,8 +41,8 @@ export class SmsService {
           return false;
         }
       } else {
-        this.logger.log('[MOCK SMS] Message not sent (provider not configured)');
-        return true;
+        this.logger.warn('SMS not sent: provider not configured');
+        return false;
       }
     } catch (error) {
       this.logger.warn('SMS send failed');
