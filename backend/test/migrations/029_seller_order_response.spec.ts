@@ -1,4 +1,4 @@
-import { SellerOrderResponse0291700000000029 } from './029_seller_order_response';
+import { SellerOrderResponse0291700000000029 } from '../../src/migrations/029_seller_order_response';
 
 describe('seller response migration', () => {
   it('only adds nullable columns and enum values when the status column is an enum', async () => {

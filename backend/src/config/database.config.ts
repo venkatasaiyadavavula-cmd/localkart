@@ -1,4 +1,5 @@
 import { registerAs } from '@nestjs/config';
+import { join } from 'path';
 
 export default registerAs('database', () => ({
   host: process.env.DB_HOST || 'localhost',
@@ -21,8 +22,9 @@ export const AppDataSource = new DataSource({
   username: process.env.DB_USERNAME || 'postgres',
   password: process.env.DB_PASSWORD || 'postgres',
   database: process.env.DB_NAME || 'localkart',
-  entities: ['src/core/entities/*.entity.ts'],
-  migrations: ['src/migrations/*.ts'],
+  entities: [join(__dirname, '../core/entities/*.entity.{ts,js}')],
+  // TypeORM imports every match; never include Jest specs/tests (source or compiled).
+  migrations: [join(__dirname, '../migrations/!(*.spec|*.test|*-spec|*-test).{ts,js}')],
   synchronize: false,
   logging: process.env.NODE_ENV === 'development',
 });

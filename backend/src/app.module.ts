@@ -84,6 +84,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
           FeaturedVideo, VideoUploadCharge, AdCampaignCharge, ProductVariant,
         ],
         synchronize: false,
+        migrations: [], // Migrations are loaded only by the CLI data source.
         logging: false,
         ssl: configService.get('NODE_ENV') === 'production'
           ? { rejectUnauthorized: false } : false,
