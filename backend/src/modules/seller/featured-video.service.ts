@@ -9,6 +9,7 @@ import { Product, ProductStatus } from '../../core/entities/product.entity';
 import { Shop } from '../../core/entities/shop.entity';
 import { FEATURED_VIDEO_HOURS, FEATURED_VIDEO_PRICE } from './ad-packages';
 import { AdCampaignCharge } from '../../core/entities/ad-campaign-charge.entity';
+import { VIDEO_CHARGE_PER_UPLOAD } from '../../core/constants/video-upload-pricing';
 
 @Injectable()
 export class FeaturedVideoService {
@@ -48,7 +49,7 @@ export class FeaturedVideoService {
     if (!product) throw new NotFoundException('Product not found or not approved');
 
     const videoUrl = product.videos?.[0];
-    if (!videoUrl) throw new BadRequestException('Product has no video. Upload a video first (₹10).');
+    if (!videoUrl) throw new BadRequestException(`Product has no video. Upload a video first (Rs ${VIDEO_CHARGE_PER_UPLOAD} per video after your plan’s free allowance).`);
 
     const existing = await this.featuredRepo.findOne({
       where: { productId, status: FeaturedVideoStatus.ACTIVE },

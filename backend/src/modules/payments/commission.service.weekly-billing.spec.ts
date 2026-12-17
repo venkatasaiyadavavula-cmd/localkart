@@ -97,6 +97,23 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
     expect(innerBillRepo.save).toHaveBeenCalled();
   });
 
+  it('preserves historical Rs 10 and new Rs 25 accruals when generating a bill', async () => {
+    const { service, videoChargeRepo } = buildWeeklyService();
+    const historical = { id: 'vc-old', amount: '10.00', shopId };
+    const current = { id: 'vc-new', amount: 25, shopId };
+    videoChargeRepo.find.mockResolvedValue([historical, current]);
+
+    const bill = await service.generateWeeklyBillForShop(shopId, weekEndingFriday);
+
+    expect(bill).toMatchObject({ videoUploadFees: 35 });
+    expect(historical.amount).toBe('10.00');
+    expect(current.amount).toBe(25);
+    expect(videoChargeRepo.update).toHaveBeenCalledWith(
+      { id: expect.anything() },
+      { commissionBillId: 'bill-new' },
+    );
+  });
+
   it('sums commission, video upload fees, and ad campaign fees on the same weekly bill', async () => {
     const { service, orderRepo, videoChargeRepo, adChargeRepo } = buildWeeklyService();
     orderRepo.find.mockResolvedValue([
@@ -176,7 +193,7 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
   });
 
   it('does not reopen a paid bill; late accruals are billed on a later generate run', async () => {
-    const { service, adChargeRepo, innerBillRepo } = buildWeeklyService({
+    const { service, adChargeRepo, videoChargeRepo, innerBillRepo } = buildWeeklyService({
       status: CommissionBillStatus.PAID,
       videoUploadFees: 10,
       adCampaignFees: 0,
@@ -186,11 +203,13 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
     });
 
     adChargeRepo.find.mockResolvedValue([{ id: 'ac-late', amount: 200, shopId }]);
+    videoChargeRepo.find.mockResolvedValue([{ id: 'vc-late', amount: 25, shopId }]);
 
     const bill = await service.generateWeeklyBillForShop(shopId, weekEndingFriday);
 
-    expect(bill).toMatchObject({ status: CommissionBillStatus.PAID, adCampaignFees: 0 });
+    expect(bill).toMatchObject({ status: CommissionBillStatus.PAID, videoUploadFees: 10, adCampaignFees: 0 });
     expect(innerBillRepo.save).not.toHaveBeenCalled();
+    expect(videoChargeRepo.update).not.toHaveBeenCalled();
     expect(adChargeRepo.update).not.toHaveBeenCalled();
 
     const { service: service2, adChargeRepo: adRepo2 } = buildWeeklyService();

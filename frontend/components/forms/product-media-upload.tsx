@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { PRODUCT_IMAGE_ACCEPT, PRODUCT_VIDEO_ACCEPT } from '@/lib/utils/media';
+import { VideoUploadFeeText } from '@/components/seller/video-upload-fee-text';
 
 const MAX_IMAGES_DEFAULT = 5;
 const MAX_VIDEOS_DEFAULT = 3;
@@ -315,7 +316,7 @@ export function ProductVideosUploadSection({
   );
 
   const feeNote = showUploadFeeNote ? (
-    <p className="text-xs text-muted-foreground">₹10 per video after your plan’s free allowance</p>
+    <p className="text-xs text-muted-foreground"><VideoUploadFeeText /></p>
   ) : null;
 
   if (variant === 'card') {

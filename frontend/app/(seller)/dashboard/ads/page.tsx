@@ -31,6 +31,7 @@ import { useFeaturedVideos } from '@/hooks/use-featured-videos';
 import { formatPrice } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
+import { VideoUploadFeeText } from '@/components/seller/video-upload-fee-text';
 
 const AD_PACKAGES = [
   { id: 'day', label: '1 Day', price: 50, days: 1 },
@@ -152,7 +153,7 @@ export default function SellerAdsPage() {
               <DialogHeader>
                 <DialogTitle>Homepage Video Suggestion</DialogTitle>
                 <DialogDescription>
-                  Show your product video on everyone&apos;s homepage for 24 hours. ₹29 is charged on your weekly commission bill (not Razorpay at click). Regular video upload is ₹10.
+                  Show your product video on everyone&apos;s homepage for 24 hours. ₹29 is charged on your weekly commission bill (not Razorpay at click). Regular video upload: <VideoUploadFeeText />.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4 py-4">
@@ -171,7 +172,7 @@ export default function SellerAdsPage() {
                     </SelectContent>
                   </Select>
                   {productsWithVideo.length === 0 && (
-                    <p className="text-xs text-muted-foreground">Upload a video on a product first (₹10 per video).</p>
+                    <p className="text-xs text-muted-foreground">Upload a video on a product first. <VideoUploadFeeText />.</p>
                   )}
                 </div>
                 <div className="rounded-lg bg-amber-50 border border-amber-100 p-4">
