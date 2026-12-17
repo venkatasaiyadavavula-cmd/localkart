@@ -32,6 +32,7 @@ import { formatPrice } from '@/lib/utils';
 import { SUBSCRIPTION_PLANS } from '@/types/subscription';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
+import { VideoUploadFeeText } from '@/components/seller/video-upload-fee-text';
 
 const RAZORPAY_KEY = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
 
@@ -292,6 +293,7 @@ export default function SubscriptionPage() {
 
       <div>
         <h2 className="mb-4 font-heading text-xl font-semibold">Available Plans</h2>
+        <p className="mb-4 text-sm text-muted-foreground"><VideoUploadFeeText /></p>
         <div className="grid gap-6 md:grid-cols-3">
           {plans.map((plan) => {
             const Icon = plan.icon;

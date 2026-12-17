@@ -9,6 +9,7 @@ const seller = { id: 'mock-seller', name: 'Mock Seller', phone: fixturePhone, ro
 const customer = { ...seller, role: 'customer' };
 const shop = { id: 'mock-shop', name: 'Mock Shop', status: 'approved', createdAt: '2026-01-01T00:00:00Z' };
 const product = { id: 'product-1', name: 'Mock Product', slug: 'mock-product', price: 10, stock: 2, categoryType: 'groceries', images: ['http://127.0.0.1:3100/mock-public/existing.jpg'], videos: [], status: 'approved' };
+const videoStats = { plan: 'growth', freeLimit: 2, monthlyCount: 0, remaining: 2, totalVideos: 0, chargePerVideo: 25, nextVideoIsFree: true, nextVideoCharge: 0 };
 
 test.use({ baseURL: site, viewport: { width: 390, height: 844 } });
 
@@ -19,6 +20,8 @@ async function mock(page: Page, options: MockOptions = {}) {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
+    const cors = { 'access-control-allow-origin': request.headers().origin || new URL(site).origin, 'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type', vary: 'Origin' };
+    const apiFulfill = (options: { status?: number; json?: unknown }) => route.fulfill({ ...options, headers: cors });
     if (url.hostname === 'nominatim.openstreetmap.org') {
       if (url.pathname.endsWith('/search')) {
         const result = options.search?.(url.searchParams.get('q') ?? '') ?? { data: [{ lat: '17.6868', lon: '83.2185', display_name: 'Dwaraka Nagar, Visakhapatnam, Andhra Pradesh' }] };
@@ -27,26 +30,28 @@ async function mock(page: Page, options: MockOptions = {}) {
       return route.fulfill({ json: { display_name: 'Reverse lookup', address: {} }, headers: { 'access-control-allow-origin': '*' } });
     }
     if (url.hostname.endsWith('basemaps.cartocdn.com') || url.hostname.endsWith('tile.openstreetmap.org') || url.hostname === 'cdnjs.cloudflare.com') return route.fulfill({ status: 204 });
-    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return route.abort();
+    if (url.pathname.startsWith('/api/v1/') && method === 'OPTIONS') return apiFulfill({ status: 204 });
+    if (!url.pathname.startsWith('/api/v1/') && url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return route.abort();
     if (url.pathname.startsWith('/mock-storage/')) return route.fulfill({ status: 200, body: '' });
     if (url.pathname.startsWith('/mock-public/')) return route.fulfill({ status: 204 });
     if (!url.pathname.startsWith('/api/v1/')) return route.continue();
     const path = url.pathname.slice('/api/v1'.length);
     let body: unknown;
     try { body = request.postDataJSON(); } catch { body = undefined; }
-    if (path === '/users/profile') return route.fulfill({ json: { data: options.profile?.() ?? { ...seller, shop } } });
+    if (path === '/users/profile') return apiFulfill({ json: { data: options.profile?.() ?? { ...seller, shop } } });
     if (path.startsWith('/auth/')) {
       const response = options.auth?.(path, method, body);
-      if (response) return route.fulfill({ status: response.status ?? 200, json: response.data });
-      return route.fulfill({ json: { data: {} } });
+      if (response) return apiFulfill({ status: response.status ?? 200, json: response.data });
+      return apiFulfill({ json: { data: {} } });
     }
     const response = options.api?.(path, method, body);
-    if (response) return route.fulfill({ status: response.status ?? 200, json: response.data });
-    if (path === '/seller/shop') return route.fulfill({ json: { data: shop } });
-    if (path === '/catalog/seller/products/product-1') return route.fulfill({ json: { data: product } });
-    if (path === '/catalog/seller/products') return route.fulfill({ json: { data: [] } });
-    if (path === '/seller/dashboard') return route.fulfill({ json: { data: { totalRevenue: 0, totalOrders: 0, productsSold: 0, activeProducts: 0, pendingOrders: 0, lowStockProducts: 0 } } });
-    return route.fulfill({ json: { data: [] } });
+    if (response) return apiFulfill({ status: response.status ?? 200, json: response.data });
+    if (path === '/media/video-stats') return apiFulfill({ json: { data: videoStats } });
+    if (path === '/seller/shop') return apiFulfill({ json: { data: shop } });
+    if (path === '/catalog/seller/products/product-1') return apiFulfill({ json: { data: product } });
+    if (path === '/catalog/seller/products') return apiFulfill({ json: { data: [] } });
+    if (path === '/seller/dashboard') return apiFulfill({ json: { data: { totalRevenue: 0, totalOrders: 0, productsSold: 0, activeProducts: 0, pendingOrders: 0, lowStockProducts: 0 } } });
+    return apiFulfill({ json: { data: [] } });
   });
 }
 
@@ -288,4 +293,53 @@ test('changing only the product category enables Save and submits the new catego
   await expect(save).toBeEnabled();
   await save.click();
   await expect.poll(() => submitted?.categoryType).toBe('fashion');
+});
+
+test('seller product forms, videos and subscription show the API upload price', async ({ page }) => {
+  await authenticated(page);
+  await mock(page, { api: (path) => {
+    if (path === '/catalog/seller/products') return { data: { data: [product] } };
+    if (path === '/seller/subscription') return { data: { data: { plan: 'starter', productLimit: 40, price: 0, status: 'active', productCount: 0 } } };
+    return undefined;
+  } });
+  const fee = 'Rs 25 per video after your plan’s free allowance';
+
+  await page.goto('/dashboard/products/new');
+  await expect(page.getByText(fee, { exact: true })).toBeVisible();
+  await page.goto('/dashboard/products/product-1');
+  await expect(page.getByText(fee, { exact: true })).toBeVisible();
+  await page.goto('/dashboard/videos');
+  await page.getByRole('combobox').click();
+  await page.getByRole('option', { name: 'Mock Product' }).click();
+  await expect(page.getByText(fee, { exact: true })).toBeVisible();
+  await page.goto('/dashboard/subscription');
+  await expect(page.getByRole('heading', { name: 'Available Plans' })).toBeVisible();
+  await expect(page.getByText(fee, { exact: true })).toBeVisible();
+  await expect(page.getByText('2 free video uploads/month')).toBeVisible();
+  await expect(page.getByText('5 free video uploads/month')).toBeVisible();
+});
+
+test('seller ads show the upload fee separately from the featured-video promotion fee', async ({ page }) => {
+  await authenticated(page);
+  await mock(page);
+  await page.goto('/dashboard/ads');
+  await page.getByRole('button', { name: /Feature Video/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Rs 25 per video after your plan’s free allowance', { exact: true })).toHaveCount(2);
+  await expect(dialog.getByText(/₹29 is charged/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Promote for ₹29' })).toBeDisabled();
+});
+
+test('seller pricing copy does not invent a rate when stats are unavailable', async ({ page }) => {
+  let requested = false;
+  await authenticated(page);
+  await mock(page, { api: (path) => {
+    if (path !== '/media/video-stats') return undefined;
+    requested = true;
+    return { status: 503, data: { message: 'Unavailable' } };
+  } });
+  await page.goto('/dashboard/products/new');
+  await expect.poll(() => requested).toBe(true);
+  await expect(page.getByText('Video uploads are charged after your plan’s free allowance', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Rs (10|25) per video/)).toHaveCount(0);
 });

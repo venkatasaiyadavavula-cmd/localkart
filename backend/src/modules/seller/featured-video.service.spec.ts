@@ -31,7 +31,8 @@ describe('FeaturedVideoService.promoteVideo', () => {
       adChargeRepo as never,
     );
 
-    await service.promoteVideo('owner-1', product.id);
+    const result = await service.promoteVideo('owner-1', product.id);
+    expect(result.message).toContain('₹29');
 
     expect(adChargeRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -41,5 +42,18 @@ describe('FeaturedVideoService.promoteVideo', () => {
         featuredVideoId: 'fv-1',
       }),
     );
+  });
+
+  it('shows the current upload fee when the product has no video', async () => {
+    const shop = { id: 'shop-1', ownerId: 'owner-1' };
+    const product = { id: 'prod-1', shopId: shop.id, status: ProductStatus.APPROVED, videos: [] };
+    const service = new FeaturedVideoService(
+      {} as never,
+      { findOne: jest.fn().mockResolvedValue(product) } as never,
+      { findOne: jest.fn().mockResolvedValue(shop) } as never,
+      {} as never,
+    );
+
+    await expect(service.promoteVideo('owner-1', product.id)).rejects.toThrow('Rs 25 per video after your plan’s free allowance');
   });
 });

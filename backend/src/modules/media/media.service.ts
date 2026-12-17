@@ -17,6 +17,7 @@ import { UserRole } from '../../core/entities/user.entity';
 import { Subscription, SubscriptionPlan, SubscriptionStatus } from '../../core/entities/subscription.entity';
 import { VideoUploadCharge } from '../../core/entities/video-upload-charge.entity';
 import { generalUploadExtension } from './upload-file.util';
+import { VIDEO_CHARGE_PER_UPLOAD } from '../../core/constants/video-upload-pricing';
 
 // ✅ Plan limits
 const VIDEO_PLAN_LIMITS: Record<SubscriptionPlan, number> = {
@@ -24,8 +25,6 @@ const VIDEO_PLAN_LIMITS: Record<SubscriptionPlan, number> = {
   [SubscriptionPlan.GROWTH]:   2,  // 2 free/month
   [SubscriptionPlan.BUSINESS]: 5,  // 5 free/month
 };
-
-const VIDEO_CHARGE_PER_UPLOAD = 10; // ₹10 per video beyond free limit
 
 /** JSONB `videos` column — use jsonb_array_length, not array_length. */
 const PRODUCT_HAS_VIDEOS_SQL =
@@ -76,7 +75,7 @@ export class MediaService {
     };
   }
 
-  // ─── Video Upload with ₹10 charge logic ───────────────────────────────────
+  // ─── Video Upload with plan allowance and charge logic ──────────────────────
 
   async uploadVideo(userId: string, file: Express.Multer.File, productId?: string | null) {
     if (!file) throw new BadRequestException('No video file provided');
@@ -197,7 +196,7 @@ export class MediaService {
       isWithinFreeLimit,
       chargeMessage: isWithinFreeLimit
         ? `✅ Free video (${monthlyVideoCount + 1}/${freeLimit} this month)`
-        : `💳 ₹${VIDEO_CHARGE_PER_UPLOAD} will be charged for this video upload`,
+        : `💳 Rs ${chargeAmount} will be charged for this video upload`,
     };
   }
 
