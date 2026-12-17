@@ -29,6 +29,7 @@ import { TrackingHero } from '@/components/orders/tracking-hero';
 import { OrderProgress } from '@/components/orders/order-progress';
 import { ErrorState } from '@/components/ui/error-state';
 import type { TrackedOrder } from '@/types/api';
+import { CustomerOrderStatus, DeliveryCode } from '@/components/orders/customer-order-status';
 
 import { API_URL as API, getApiWebSocketOrigin } from '@/lib/api-config';
 
@@ -60,6 +61,7 @@ function TrackOrderContent() {
   const [liveLocation, setLiveLocation] = useState<LiveLocation | null>(null);
   const [connected, setConnected] = useState(false);
   const [orderStatus, setOrderStatus] = useState('');
+  const [sellerReason, setSellerReason] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
 
   const { data: order, isLoading, isError, refetch } = useQuery<TrackedOrder | null>({
@@ -90,6 +92,7 @@ function TrackOrderContent() {
   useEffect(() => {
     if (order) {
       setOrderStatus(order.status);
+      setSellerReason(order.sellerReasonCode ?? null);
       if (order.deliveryLatitude && order.deliveryLongitude) {
         setLiveLocation({
           latitude: Number(order.deliveryLatitude),
@@ -131,13 +134,18 @@ function TrackOrderContent() {
       queryClient.invalidateQueries({ queryKey: ['order', orderId] });
     });
     socket.on('location-update', (data: LiveLocation) => setLiveLocation(data));
-    socket.on('status-update', (data: { status: string }) => {
+    socket.on('status-update', (data: { status: string; sellerReasonCode?: string | null }) => {
       setOrderStatus(data.status);
+      if (data.sellerReasonCode !== undefined) setSellerReason(data.sellerReasonCode);
       refetch();
       if (data.status === 'delivered') {
         toast.success('🎉 Order delivered! Enjoy!');
       } else if (data.status === 'cancelled') {
-        toast.error('Order was cancelled');
+        toast.error(data.sellerReasonCode === 'SELLER_NO_RESPONSE' ? 'Seller did not respond in time.' : 'Order was cancelled');
+      } else if (data.status === 'confirmed') {
+        toast.success("Seller accepted your order. It's on the way.");
+      } else if (data.status === 'rejected') {
+        toast.error('Seller rejected your order. No payment was taken.');
       }
     });
 
@@ -153,7 +161,7 @@ function TrackOrderContent() {
 
   const isOutForDelivery = orderStatus === 'out_for_delivery';
   const isDelivered = orderStatus === 'delivered';
-  const isCancelled = orderStatus === 'cancelled';
+  const isCancelled = orderStatus === 'cancelled' || orderStatus === 'rejected';
   const showMap = !isCancelled && (customerCoords || order?.shop?.latitude);
 
   const { distanceKm, etaMinutes } = useMemo(() => {
@@ -257,7 +265,10 @@ function TrackOrderContent() {
           etaMinutes={etaMinutes}
           distanceKm={distanceKm}
           connected={connected}
+          reason={sellerReason}
         />
+        {orderStatus !== 'confirmed' && <CustomerOrderStatus status={orderStatus} reason={sellerReason} showMessage={orderStatus !== 'rejected' && !(orderStatus === 'cancelled' && sellerReason === 'SELLER_NO_RESPONSE')} />}
+        {isOutForDelivery && <DeliveryCode code={order.deliveryOtp} />}
 
         {/* Delivered celebration */}
         <AnimatePresence>
@@ -271,7 +282,7 @@ function TrackOrderContent() {
               <div>
                 <p className="text-sm font-extrabold text-emerald-800">Delivery Complete!</p>
                 <p className="text-xs text-emerald-600">
-                  మీ order successfully deliver అయింది. LocalKart choose చేసినందుకు thanks!
+                  Your order was delivered successfully. Thank you for shopping with LocalKart!
                 </p>
               </div>
             </motion.div>
@@ -382,7 +393,7 @@ function TrackOrderContent() {
           >
             <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-500" />
             <p className="text-xs font-semibold leading-relaxed text-amber-700">
-              Pay only through LocalKart COD. OTP verify చేయకుండా డబ్బులు ఇవ్వకండి.
+              Pay only through LocalKart COD. share this code with the delivery person only when you receive your order.
             </p>
           </div>
         )}

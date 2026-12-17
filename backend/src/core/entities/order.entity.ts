@@ -7,9 +7,12 @@ import { User }      from './user.entity';
 import { Shop }      from './shop.entity';
 import { OrderItem } from './order-item.entity';
 import { Transaction } from './transaction.entity';
+import { SellerOrderReasonCode } from '../constants/order-seller-response';
 
 export enum OrderStatus {
-  PENDING_OTP      = 'pending_otp',
+  PENDING_OTP      = 'pending_otp', // legacy; still read as waiting for seller
+  WAITING_FOR_SELLER = 'waiting_for_seller',
+  REJECTED         = 'rejected',
   CONFIRMED        = 'confirmed',
   PROCESSING       = 'processing',
   READY_FOR_PICKUP = 'ready_for_pickup',
@@ -104,6 +107,18 @@ export class Order {
 
   @Column({ nullable: true })
   cancellationReason: string;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  sellerResponseDeadline: Date | null;
+
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  sellerReasonCode: SellerOrderReasonCode | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  stockReservedAt: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  stockRestoredAt: Date | null;
 
   @Column({ nullable: true })
   razorpayOrderId: string;

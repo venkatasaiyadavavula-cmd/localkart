@@ -10,40 +10,42 @@ import { formatPrice, normalizeList } from '@/lib/utils';
 import { formatDeliveryAddress } from '@/lib/utils/api';
 import { DeliveryLocationPanel } from '@/components/seller/delivery-location-panel';
 import { OrderDeliveryOtpDialog } from '@/components/orders/order-delivery-otp-dialog';
-import { SellerPendingOtpCallout } from '@/components/orders/seller-pending-otp-callout';
-import { SellerPendingOtpBanner } from '@/components/orders/seller-pending-otp-banner';
+import { SellerOrderResponse } from '@/components/seller/seller-order-response';
+import { isWaitingForSeller } from '@/lib/order-seller-reasons';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 const statusFlow: Record<string, { next: string; label: string }> = {
-  confirmed:        { next: 'processing',        label: '✅ Accept Order' },
+  confirmed:        { next: 'processing',        label: '📦 Start Preparing' },
   processing:       { next: 'ready_for_pickup',  label: '📦 Mark Ready' },
   ready_for_pickup: { next: 'out_for_delivery',  label: '🛵 Out for Delivery' },
 };
 
 const tabs = [
-  { label: '⏳ OTP', value: 'pending_otp' },
-  { label: '🔔 New', value: 'confirmed' },
+  { label: '⏳ Waiting', value: 'waiting_for_seller' },
+  { label: '🔔 Accepted', value: 'confirmed' },
   { label: '📦 Active', value: 'processing' },
   { label: '🛵 Delivery', value: 'out_for_delivery' },
   { label: '✅ Done', value: 'delivered' },
 ];
 
-type OtpMode = 'confirm_order' | 'confirm_delivery';
+type OtpMode = 'confirm_delivery';
 
 export default function WorkOrdersPage() {
-  const [activeTab, setActiveTab] = useState('pending_otp');
+  const [activeTab, setActiveTab] = useState('waiting_for_seller');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [otpTarget, setOtpTarget] = useState<{ orderId: string; mode: OtpMode } | null>(null);
   const qc = useQueryClient();
 
   const { data: allOrders, isLoading } = useQuery({
     queryKey: ['staff', 'orders'],
+    refetchInterval: 15000,
     queryFn: async () => {
       const res = await staffWorkApi.getOrders(1);
       return normalizeList<{
         status: string;
+        sellerResponseDeadline?: string;
         id: string;
         orderNumber: string;
         createdAt: string;
@@ -57,18 +59,19 @@ export default function WorkOrdersPage() {
   });
 
   const orders = (allOrders ?? []).filter((order) => {
+    if (activeTab === 'waiting_for_seller') return isWaitingForSeller(order.status);
     if (activeTab === 'processing') {
       return ['processing', 'ready_for_pickup'].includes(order.status);
     }
     return order.status === activeTab;
   });
 
-  const otpCount = (allOrders ?? []).filter((o) => o.status === 'pending_otp').length;
+  const otpCount = (allOrders ?? []).filter((o) => isWaitingForSeller(o.status)).length;
   const newCount = (allOrders ?? []).filter((o) => o.status === 'confirmed').length;
 
   const updateStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      staffWorkApi.updateOrderStatus(id, status),
+    mutationFn: ({ id, status, reasonCode, outOfStockProductIds }: { id: string; status: string; reasonCode?: string; outOfStockProductIds?: string[] }) =>
+      staffWorkApi.updateOrderStatus(id, status, { reasonCode, outOfStockProductIds }),
     onSuccess: () => {
       toast.success('Order updated');
       qc.invalidateQueries({ queryKey: ['staff', 'orders'] });
@@ -88,15 +91,11 @@ export default function WorkOrdersPage() {
     if (!otpTarget) return;
     try {
       await staffWorkApi.verifyOrderOtp(otpTarget.orderId, otp);
-      toast.success(
-        otpTarget.mode === 'confirm_delivery'
-          ? 'Delivery confirmed with OTP!'
-          : 'Order confirmed with OTP!',
-      );
+      toast.success('Delivery confirmed!');
       qc.invalidateQueries({ queryKey: ['staff', 'orders'] });
       setOtpTarget(null);
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Invalid OTP');
+      toast.error(error.response?.data?.message || 'Invalid Delivery Code');
       throw error;
     }
   };
@@ -108,17 +107,17 @@ export default function WorkOrdersPage() {
         <p className="text-xs text-gray-500">
           {otpCount > 0 || newCount > 0
             ? [
-                otpCount > 0 && `⏳ ${otpCount} awaiting OTP`,
+                otpCount > 0 && `⏳ ${otpCount} awaiting seller response`,
                 newCount > 0 && `🔔 ${newCount} new`,
               ].filter(Boolean).join(' · ')
-            : 'Accept and deliver orders'}
+            : 'Review and deliver orders'}
         </p>
       </div>
 
       <div className="flex gap-2 overflow-x-auto">
         {tabs.map((tab) => {
           const badgeCount =
-            tab.value === 'pending_otp' ? otpCount :
+            tab.value === 'waiting_for_seller' ? otpCount :
             tab.value === 'confirmed' ? newCount : 0;
           return (
             <button
@@ -140,8 +139,8 @@ export default function WorkOrdersPage() {
         })}
       </div>
 
-      {activeTab === 'pending_otp' && otpCount > 0 && (
-        <SellerPendingOtpBanner count={otpCount} />
+      {activeTab === 'waiting_for_seller' && otpCount > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{otpCount} order{otpCount === 1 ? '' : 's'} waiting for a seller response.</div>
       )}
 
       {isLoading ? (
@@ -165,11 +164,8 @@ export default function WorkOrdersPage() {
                   <p className="font-black text-gray-900">{formatPrice(order.totalAmount)}</p>
                 </div>
 
-                {order.status === 'pending_otp' && (
-                  <SellerPendingOtpCallout
-                    className="mt-3"
-                    onEnterOtp={() => setOtpTarget({ orderId: order.id, mode: 'confirm_order' })}
-                  />
+                {isWaitingForSeller(order.status) && (
+                  <SellerOrderResponse deadline={order.sellerResponseDeadline} items={order.items} onAccept={() => updateStatus.mutateAsync({ id: order.id, status: 'confirmed' })} onReject={(reasonCode, outOfStockProductIds) => updateStatus.mutateAsync({ id: order.id, status: 'rejected', reasonCode, outOfStockProductIds })} />
                 )}
 
                 <div className="mt-2 space-y-1">
@@ -217,7 +213,7 @@ export default function WorkOrdersPage() {
                       className="w-full bg-emerald-600 hover:bg-emerald-700"
                       onClick={() => setOtpTarget({ orderId: order.id, mode: 'confirm_delivery' })}
                     >
-                      🔐 Enter Customer OTP to Confirm Delivery
+                      🔐 Enter Customer Delivery Code
                     </Button>
                     <DeliveryLocationPanel orderId={order.id} staffName={order.deliveryStaffName} />
                   </div>
@@ -247,15 +243,9 @@ export default function WorkOrdersPage() {
       <OrderDeliveryOtpDialog
         open={!!otpTarget}
         onOpenChange={(open) => !open && setOtpTarget(null)}
-        title={
-          otpTarget?.mode === 'confirm_delivery'
-            ? 'Confirm Delivery with OTP'
-            : 'Confirm Order with OTP'
-        }
-        description="Enter the OTP sent to the customer's phone."
-        confirmLabel={
-          otpTarget?.mode === 'confirm_delivery' ? 'Confirm Delivery' : 'Confirm Order'
-        }
+        title="Confirm delivery with Delivery Code"
+        description="Enter the 6-digit Delivery Code shown in the customer’s order screen."
+        confirmLabel="Confirm delivery"
         onVerify={handleVerifyOtp}
       />
     </div>

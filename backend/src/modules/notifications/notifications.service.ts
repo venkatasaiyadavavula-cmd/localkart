@@ -13,6 +13,15 @@ export class NotificationsService {
     private readonly whatsappService: WhatsappService,
   ) {}
  
+  private async whatsapp(action: string, send: () => Promise<boolean>): Promise<boolean> {
+    try {
+      return (await send()) !== false;
+    } catch {
+      this.logger.warn(`WhatsApp ${action} failed`);
+      return false;
+    }
+  }
+
   async sendCustomerNotification(userId: string, title: string, message: string) {
     this.logger.log(`[Customer ${userId}] ${title}: ${message}`);
   }
@@ -25,14 +34,9 @@ export class NotificationsService {
     this.logger.log(`[Admin] ${title}: ${message}`);
   }
  
-  async sendOrderOtp(phone: string, otp: string) {
-    const message = `Your LocalKart order verification OTP is: ${otp}. Valid for 5 minutes.`;
-    await this.smsService.sendSms(phone, message);
-  }
- 
   async sendDeliveryOtp(phone: string, otp: string) {
-    const message = `Your LocalKart delivery OTP is: ${otp}. Share ONLY when you receive your order.`;
-    await this.smsService.sendSms(phone, message);
+    const message = `Your LocalKart Delivery Code is: ${otp}. share this code with the delivery person only when you receive your order.`;
+    return this.smsService.sendSms(phone, message);
   }
  
   async sendLoginOtp(phone: string, otp: string) {
@@ -47,8 +51,8 @@ export class NotificationsService {
   }
  
   async sendOrderConfirmationEmail(email: string, orderDetails: any) {
-    const subject = `Order Confirmed - ${orderDetails.orderNumber}`;
-    const html    = `<h1>Order Confirmed</h1><p>Your order #${orderDetails.orderNumber} has been confirmed.</p>`;
+    const subject = `Order placed - ${orderDetails.orderNumber}`;
+    const html    = `<h1>Order placed</h1><p>Your order #${orderDetails.orderNumber} is waiting for the seller to respond.</p>`;
     await this.emailService.sendEmail(email, subject, html);
   }
  
@@ -61,9 +65,9 @@ export class NotificationsService {
     totalAmount:   number,
     paymentMethod: 'cod' | 'razorpay',
   ) {
-    await this.whatsappService.sendOrderPlacedWithScamWarning(
+    return this.whatsapp('order placed', () => this.whatsappService.sendOrderPlacedWithScamWarning(
       customerPhone, customerName, orderNumber, shopName, totalAmount, paymentMethod,
-    );
+    ));
   }
  
   // ─── WhatsApp: order status change (customer) ────────────────
@@ -73,9 +77,9 @@ export class NotificationsService {
     orderNumber:   string,
     status:        string,
   ) {
-    await this.whatsappService.sendOrderStatusUpdate(
+    return this.whatsapp('order status', () => this.whatsappService.sendOrderStatusUpdate(
       customerPhone, customerName, orderNumber, status,
-    );
+    ));
   }
 
   async sendReturnStatusWhatsApp(
@@ -85,9 +89,9 @@ export class NotificationsService {
     event: 'approved' | 'rejected' | 'refunded',
     detail?: string,
   ) {
-    await this.whatsappService.sendReturnStatusUpdate(
+    return this.whatsapp('return status', () => this.whatsappService.sendReturnStatusUpdate(
       customerPhone, customerName, orderNumber, event, detail,
-    );
+    ));
   }
 
   async sendReturnStatusEmail(
@@ -118,13 +122,9 @@ export class NotificationsService {
     event: 'approved' | 'rejected' | 'refunded',
     detail?: string,
   ) {
-    await this.whatsappService.sendReturnStatusUpdateToSeller(
-      sellerPhone,
-      shopName,
-      orderNumber,
-      event,
-      detail,
-    );
+    return this.whatsapp('seller return status', () => this.whatsappService.sendReturnStatusUpdateToSeller(
+      sellerPhone, shopName, orderNumber, event, detail,
+    ));
   }
 
   async sendReturnStatusEmailToSeller(
@@ -157,9 +157,9 @@ export class NotificationsService {
     itemsSummary: string,
     totalAmount:  number,
   ) {
-    await this.whatsappService.sendNewOrderToSeller(
+    return this.whatsapp('new order', () => this.whatsappService.sendNewOrderToSeller(
       sellerPhone, shopName, orderNumber, itemsSummary, totalAmount,
-    );
+    ));
   }
  
   // ─── WhatsApp: commission reminder (seller) ──────────────────
@@ -171,9 +171,9 @@ export class NotificationsService {
     fineAmount:       number,
     daysOverdue:      number,
   ) {
-    await this.whatsappService.sendCommissionReminder(
+    return this.whatsapp('commission reminder', () => this.whatsappService.sendCommissionReminder(
       sellerPhone, shopName, billDate, commissionAmount, fineAmount, daysOverdue,
-    );
+    ));
   }
  
   // ─── WhatsApp: weekly earnings summary (seller) ──────────────
@@ -186,8 +186,8 @@ export class NotificationsService {
     commission:    number,
     netEarnings:   number,
   ) {
-    await this.whatsappService.sendWeeklyEarningsSummary(
+    return this.whatsapp('weekly earnings', () => this.whatsappService.sendWeeklyEarningsSummary(
       sellerPhone, shopName, weekLabel, orderCount, grossEarnings, commission, netEarnings,
-    );
+    ));
   }
 }

@@ -17,18 +17,20 @@ import { OrderStatus, statusLabels } from '@/types/order';
 import { DeliveryLocationPanel } from '@/components/seller/delivery-location-panel';
 import { cn } from '@/lib/utils';
 import { ErrorState } from '@/components/ui/error-state';
-import { SellerPendingOtpCallout } from '@/components/orders/seller-pending-otp-callout';
-import { SellerPendingOtpBanner } from '@/components/orders/seller-pending-otp-banner';
+import { SellerOrderResponse, SellerOrderSoundToggle } from '@/components/seller/seller-order-response';
+import { isWaitingForSeller, SELLER_RESPONSE_MINUTES } from '@/lib/order-seller-reasons';
+import { useSellerOrderSound } from '@/hooks/use-seller-order-sound';
 
 const statusFlow: Record<string, { next: OrderStatus; label: string; color: string }> = {
-  confirmed:        { next: 'processing',        label: '✅ Accept Order',      color: 'bg-green-500 hover:bg-green-600' },
+  confirmed:        { next: 'processing',        label: '📦 Start Preparing',  color: 'bg-green-500 hover:bg-green-600' },
   processing:       { next: 'ready_for_pickup',  label: '📦 Mark Ready',        color: 'bg-blue-500 hover:bg-blue-600' },
   ready_for_pickup: { next: 'out_for_delivery',  label: '🛵 Out for Delivery',  color: 'bg-orange-500 hover:bg-orange-600' },
-  out_for_delivery: { next: 'delivered',         label: '✓ Mark Delivered',     color: 'bg-green-600 hover:bg-green-700' },
 };
 
 const statusBadge: Record<string, string> = {
   pending_otp:      'bg-amber-100 text-amber-800',
+  waiting_for_seller: 'bg-amber-100 text-amber-800',
+  rejected: 'bg-red-100 text-red-700',
   confirmed:        'bg-blue-100 text-blue-700',
   processing:       'bg-yellow-100 text-yellow-700',
   ready_for_pickup: 'bg-orange-100 text-orange-700',
@@ -38,8 +40,8 @@ const statusBadge: Record<string, string> = {
 };
 
 const tabs = [
-  { label: '⏳ OTP', value: 'pending_otp' },
-  { label: '🔔 New', value: 'confirmed' },
+  { label: '⏳ Waiting', value: 'waiting_for_seller' },
+  { label: '🔔 Accepted', value: 'confirmed' },
   { label: '📦 Active', value: 'processing' },
   { label: '🛵 Delivery', value: 'out_for_delivery' },
   { label: '✅ Done', value: 'delivered' },
@@ -47,7 +49,7 @@ const tabs = [
 ];
 
 export default function SellerOrdersPage() {
-  const [activeTab, setActiveTab] = useState('pending_otp');
+  const [activeTab, setActiveTab] = useState('waiting_for_seller');
   const [searchQuery, setSearchQuery] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [otpOrderId, setOtpOrderId] = useState<string | null>(null);
@@ -58,11 +60,13 @@ export default function SellerOrdersPage() {
 
   const orders = (allOrdersList || []).filter((o: { status: string }) => {
     if (activeTab === 'all') return true;
+    if (activeTab === 'waiting_for_seller') return isWaitingForSeller(o.status);
     if (activeTab === 'processing') return ['processing', 'ready_for_pickup'].includes(o.status);
     return o.status === activeTab;
   });
 
-  const otpCount = (allOrdersList || []).filter((o: { status: string }) => o.status === 'pending_otp').length;
+  const otpCount = (allOrdersList || []).filter((o: { status: string }) => isWaitingForSeller(o.status)).length;
+  const sound = useSellerOrderSound((allOrdersList || []).filter((order) => isWaitingForSeller(order.status)).map((order) => order.id));
   const newCount = (allOrdersList || []).filter((o: { status: string }) => o.status === 'confirmed').length;
 
   const handleStatusUpdate = async (orderId: string, newStatus: OrderStatus) => {
@@ -85,12 +89,13 @@ export default function SellerOrdersPage() {
             <h1 className="text-xl font-bold text-gray-900">Orders</h1>
             {(otpCount > 0 || newCount > 0) && (
               <p className="text-xs text-orange-600 font-semibold animate-pulse">
-                {otpCount > 0 && `⏳ ${otpCount} awaiting OTP`}
+                {otpCount > 0 && `⏳ ${otpCount} awaiting your response`}
                 {otpCount > 0 && newCount > 0 && ' · '}
                 {newCount > 0 && `🔔 ${newCount} new`}
               </p>
             )}
           </div>
+          <SellerOrderSoundToggle enabled={sound.enabled} onToggle={sound.toggle} />
         </div>
 
         <div className="relative mb-3">
@@ -106,7 +111,7 @@ export default function SellerOrdersPage() {
         <div className="flex gap-2 overflow-x-auto scrollbar-hide">
           {tabs.map(tab => {
             const badgeCount =
-              tab.value === 'pending_otp' ? otpCount :
+              tab.value === 'waiting_for_seller' ? otpCount :
               tab.value === 'confirmed' ? newCount : 0;
             return (
               <button
@@ -130,8 +135,8 @@ export default function SellerOrdersPage() {
       </div>
 
       <div className="px-4 py-3 space-y-3">
-        {activeTab === 'pending_otp' && otpCount > 0 && (
-          <SellerPendingOtpBanner count={otpCount} />
+        {activeTab === 'waiting_for_seller' && otpCount > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{otpCount} new order{otpCount === 1 ? '' : 's'} waiting for your response. Accept or reject within {SELLER_RESPONSE_MINUTES} minutes.</div>
         )}
         {isError ? (
           <ErrorState title="Could not load orders" onRetry={() => refetch()} />
@@ -172,11 +177,10 @@ export default function SellerOrdersPage() {
                     {statusLabels[order.status as OrderStatus] || order.status}
                   </span>
 
-                  {order.status === 'pending_otp' && (
-                    <SellerPendingOtpCallout
-                      className="mt-3"
-                      onEnterOtp={() => setOtpOrderId(order.id)}
-                    />
+                  {isWaitingForSeller(order.status) && (
+                    <SellerOrderResponse deadline={order.sellerResponseDeadline} items={order.items}
+                      onAccept={() => updateOrderStatus(order.id, 'confirmed')}
+                      onReject={(reasonCode, outOfStockProductIds) => updateOrderStatus(order.id, 'rejected', { reasonCode, outOfStockProductIds })} />
                   )}
 
                   <div className="mt-3 flex items-center gap-3">
@@ -225,7 +229,8 @@ export default function SellerOrdersPage() {
                 )}
 
                 {order.status === 'out_for_delivery' && (
-                  <div className="px-4 pb-4">
+                  <div className="px-4 pb-4 space-y-2">
+                    <Button className="w-full" onClick={() => setOtpOrderId(order.id)}>Confirm delivery with Delivery Code</Button>
                     <DeliveryLocationPanel
                       orderId={order.id}
                       staffName={order.deliveryStaffName}
@@ -250,17 +255,17 @@ export default function SellerOrdersPage() {
       <OrderDeliveryOtpDialog
         open={!!otpOrderId}
         onOpenChange={(open) => !open && setOtpOrderId(null)}
-        title="Confirm COD order with OTP"
-        description="Enter the 6-digit OTP the customer received when they placed this order. Once verified, the order moves to New and you can accept it."
-        confirmLabel="Confirm Order"
+        title="Confirm delivery with Delivery Code"
+        description="Enter the 6-digit Delivery Code shown in the customer’s order screen."
+        confirmLabel="Confirm delivery"
         onVerify={async (otp) => {
           if (!otpOrderId) return;
           try {
             await verifyOrderOtp(otpOrderId, otp);
-            toast.success('Order confirmed with OTP!');
+            toast.success('Delivery confirmed!');
             setOtpOrderId(null);
           } catch (error: any) {
-            toast.error(error.response?.data?.message || 'Invalid OTP');
+            toast.error(error.response?.data?.message || 'Invalid Delivery Code');
             throw error;
           }
         }}

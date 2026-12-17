@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { formatPrice } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { statusColors, statusLabels, type OrderStatus } from '@/types/order';
+import { isWaitingForSeller } from '@/lib/order-seller-reasons';
+import { SellerResponseCountdown } from '@/components/seller/seller-order-response';
 
 interface RecentOrdersProps {
   orders: any[];
@@ -28,9 +30,10 @@ export function RecentOrders({ orders }: RecentOrdersProps) {
           </div>
           <div className="text-right">
             <p className="font-medium">{formatPrice(order.totalAmount)}</p>
-            <Badge className={statusColors[order.status as OrderStatus]}>
-              {statusLabels[order.status as OrderStatus]}
+            <Badge className={statusColors[(isWaitingForSeller(order.status) ? 'waiting_for_seller' : order.status) as OrderStatus]}>
+              {statusLabels[(isWaitingForSeller(order.status) ? 'waiting_for_seller' : order.status) as OrderStatus]}
             </Badge>
+            {isWaitingForSeller(order.status) && <div className="mt-1"><SellerResponseCountdown deadline={order.sellerResponseDeadline} /></div>}
           </div>
         </Link>
       ))}

@@ -26,7 +26,7 @@ function signPaymentCallback(orderId: string, paymentId: string, secret: string)
 
 function buildPaymentsService(overrides: {
   order?: Record<string, unknown>;
-  ordersService?: Partial<{ confirmPaidOrder: jest.Mock; updateRazorpayOrderId: jest.Mock }>;
+  ordersService?: Partial<{ confirmPaidOrder: jest.Mock; updateRazorpayOrderId: jest.Mock; cancelAbandonedPayment: jest.Mock }>;
   transactions?: Array<Record<string, unknown>>;
 } = {}) {
   const order = {
@@ -34,7 +34,7 @@ function buildPaymentsService(overrides: {
     customerId: 'cust-1',
     paymentMethod: PaymentMethod.RAZORPAY,
     paymentStatus: PaymentStatus.PENDING,
-    status: OrderStatus.PENDING_OTP,
+    status: OrderStatus.CONFIRMED,
     razorpayOrderId: null as string | null,
     totalAmount: 500,
     ...overrides.order,
@@ -98,6 +98,7 @@ function buildPaymentsService(overrides: {
   const ordersService = {
     confirmPaidOrder,
     updateRazorpayOrderId,
+    cancelAbandonedPayment: jest.fn(async () => order),
     ...overrides.ordersService,
   };
 
@@ -164,6 +165,14 @@ describe('Razorpay payment audit', () => {
   });
 
   describe('2) Late webhook vs client verify race', () => {
+    it.each([OrderStatus.WAITING_FOR_SELLER, OrderStatus.PENDING_OTP])('blocks creation and verification while %s', async (status) => {
+      const { service, confirmPaidOrder, updateRazorpayOrderId } = buildPaymentsService({ order: { status } });
+      await expect(service.createRazorpayOrder('cust-1', { orderId: INTERNAL_ORDER_ID })).rejects.toThrow(/after the seller accepts/i);
+      const sig = signPaymentCallback(RAZORPAY_ORDER_ID, RAZORPAY_PAYMENT_ID, process.env.RAZORPAY_KEY_SECRET!);
+      await expect(service.verifyPayment('cust-1', { razorpay_order_id: RAZORPAY_ORDER_ID, razorpay_payment_id: RAZORPAY_PAYMENT_ID, razorpay_signature: sig, internalOrderId: INTERNAL_ORDER_ID })).rejects.toThrow(/after the seller accepts/i);
+      expect(confirmPaidOrder).not.toHaveBeenCalled();
+      expect(updateRazorpayOrderId).not.toHaveBeenCalled();
+    });
     it('verifyPayment marks paid; late webhook confirmPaidOrder is idempotent', async () => {
       const { service, confirmPaidOrder } = buildPaymentsService({
         order: { razorpayOrderId: RAZORPAY_ORDER_ID },
@@ -295,28 +304,23 @@ describe('Razorpay payment audit', () => {
   });
 
   describe('5) Abandoned payment cleanup', () => {
-    it('expires orders stuck in pending_otp + payment pending after 30 minutes', async () => {
+    it('expires accepted orders with payment pending after 30 minutes', async () => {
       const staleOrder = {
         id: INTERNAL_ORDER_ID,
         paymentMethod: PaymentMethod.RAZORPAY,
-        status: OrderStatus.PENDING_OTP,
+        status: OrderStatus.CONFIRMED,
         paymentStatus: PaymentStatus.PENDING,
         razorpayOrderId: RAZORPAY_ORDER_ID,
         createdAt: new Date(Date.now() - RAZORPAY_ORDER_TTL_MS - 60_000),
       };
 
-      const { service, orderRepository, transactionRepository } = buildPaymentsService();
+      const cancelAbandonedPayment = jest.fn(async () => staleOrder);
+      const { service, orderRepository, transactionRepository } = buildPaymentsService({ ordersService: { cancelAbandonedPayment } });
       orderRepository.find.mockResolvedValue([staleOrder]);
 
       await service.expireAbandonedRazorpayOrders();
 
-      expect(orderRepository.update).toHaveBeenCalledWith(
-        { id: INTERNAL_ORDER_ID },
-        expect.objectContaining({
-          status: OrderStatus.CANCELLED,
-          paymentStatus: PaymentStatus.FAILED,
-        }),
-      );
+      expect(cancelAbandonedPayment).toHaveBeenCalledWith(INTERNAL_ORDER_ID);
       expect(transactionRepository.update).toHaveBeenCalledWith(
         expect.objectContaining({
           orderId: INTERNAL_ORDER_ID,

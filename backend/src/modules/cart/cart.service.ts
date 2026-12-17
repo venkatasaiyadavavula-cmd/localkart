@@ -185,7 +185,7 @@ export class CartService {
 
     for (const item of cart.items) {
       const product = products.find((p) => p.id === item.productId);
-      if (!product) {
+      if (!product || product.status !== ProductStatus.APPROVED) {
         throw new BadRequestException(`Product ${item.name} is no longer available`);
       }
       await this.assertNotSellerOwnShop(userId, product.shop.ownerId);

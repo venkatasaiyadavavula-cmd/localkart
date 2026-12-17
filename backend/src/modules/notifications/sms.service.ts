@@ -34,18 +34,18 @@ export class SmsService {
         });
         const data = await response.json();
         if (data.return === true) {
-          this.logger.log(`SMS sent to ${to}`);
+          this.logger.log('SMS sent');
           return true;
         } else {
           this.logger.error(`Fast2SMS error: ${JSON.stringify(data)}`);
           return false;
         }
       } else {
-        this.logger.log(`[MOCK SMS] To: ${to} - ${message}`);
+        this.logger.log('[MOCK SMS] Message not sent (provider not configured)');
         return true;
       }
     } catch (error) {
-      this.logger.error(`Failed to send SMS to ${to}: ${error.message}`);
+      this.logger.warn('SMS send failed');
       return false;
     }
   }

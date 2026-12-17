@@ -21,13 +21,20 @@ import { ShopOpenBadge } from '@/components/shop/shop-open-badge';
 import { formatPrice, formatNumber } from '@/lib/utils';
 import type { ManualOverride } from '@/types/shop-hours';
 import { WeeklyEarningsPopup } from '@/components/seller/weekly-earnings-popup';
+import { useSellerOrders } from '@/hooks/use-seller-orders';
+import { useSellerOrderSound } from '@/hooks/use-seller-order-sound';
+import { isWaitingForSeller, SELLER_RESPONSE_MINUTES } from '@/lib/order-seller-reasons';
+import { SellerOrderResponse, SellerOrderSoundToggle } from '@/components/seller/seller-order-response';
 
 export default function SellerDashboardPage() {
   const [period, setPeriod] = useState<'week' | 'month' | 'year'>('week');
   const { data, isLoading, isError, refetch } = useSellerDashboard(period);
   const { data: shop, toggleShop, isToggling } = useShop(undefined, { sellerShop: true });
 
-  const pendingOrders = data?.pendingOrders || 0;
+  const { data: dashboardOrders, updateOrderStatus } = useSellerOrders();
+  const waitingOrders = (dashboardOrders || []).filter((order) => isWaitingForSeller(order.status));
+  const sound = useSellerOrderSound(waitingOrders.map((order) => order.id));
+  const pendingOrders = data?.pendingOrders ?? waitingOrders.length;
   const lowStockProducts = data?.lowStockProducts || 0;
   const isCurrentlyOpen = shop?.isCurrentlyOpen ?? data?.isCurrentlyOpen ?? false;
   const statusMessage = shop?.statusMessage ?? data?.statusMessage ?? '';
@@ -127,6 +134,8 @@ export default function SellerDashboardPage() {
       </div>
 
       <div className="px-4 py-4 space-y-4">
+        <div className="flex items-center justify-between rounded-xl border bg-white px-3 py-2"><p className="text-xs font-semibold text-gray-700">New order alerts</p><SellerOrderSoundToggle enabled={sound.enabled} onToggle={sound.toggle} /></div>
+        {waitingOrders.length > 0 && <section className="rounded-2xl border-2 border-amber-400 bg-white p-4"><div className="mb-2 flex items-center justify-between gap-2"><div><h2 className="font-bold text-amber-900">🔔 {waitingOrders.length} new order{waitingOrders.length === 1 ? '' : 's'} waiting</h2><p className="text-xs text-gray-600">Respond within {SELLER_RESPONSE_MINUTES} minutes.</p></div></div>{waitingOrders.map((order) => <div key={order.id} className="mt-2"><p className="text-sm font-semibold">#{order.orderNumber} · {formatPrice(order.totalAmount)}</p><SellerOrderResponse deadline={order.sellerResponseDeadline} items={order.items} onAccept={() => updateOrderStatus(order.id, 'confirmed')} onReject={(reasonCode, outOfStockProductIds) => updateOrderStatus(order.id, 'rejected', { reasonCode, outOfStockProductIds })} /></div>)}</section>}
         {showClosedToCustomersBanner && (
           <div className="rounded-2xl border-2 border-red-500 bg-red-600 p-4 text-white shadow-lg">
             <div className="flex items-start gap-3">
@@ -202,7 +211,7 @@ export default function SellerDashboardPage() {
                     <p className="text-sm font-bold text-orange-800">
                       🔔 {pendingOrders} order{pendingOrders > 1 ? 's' : ''} need attention!
                     </p>
-                    <p className="text-xs text-orange-600">OTP confirm or accept new orders</p>
+                    <p className="text-xs text-orange-600">Accept or reject new orders within {SELLER_RESPONSE_MINUTES} minutes</p>
                   </div>
                   <ChevronRight className="h-4 w-4 text-orange-400" />
                 </div>
