@@ -88,7 +88,7 @@ Rollback is deliberately a no-op: PostgreSQL enum values cannot safely be droppe
 - Stock/payment/notifications: `backend/src/modules/cart/cart.service.ts`, `backend/src/modules/payments/{payments.service.ts,payments.audit.spec.ts}`, `backend/src/modules/notifications/{notifications.service.ts,whatsapp.service.ts,sms.service.ts}`, `backend/src/modules/auth/auth.service.ts`, `backend/src/modules/seller/seller.service.ts`.
 - Customer UI: checkout, order list/detail/tracking, Buy Now welcome, shared customer status/Delivery Code and tracking progress.
 - Seller/staff/admin UI: seller dashboard and orders, staff orders, admin status labels, shared seller response/countdown/sound controls, API hooks and types.
-- Tests: `backend/src/modules/orders/{orders.seller-response.spec.ts,orders.service.spec.ts}`, `backend/src/modules/notifications/whatsapp.service.spec.ts`, `backend/src/migrations/029_seller_order_response.spec.ts`, `e2e/tests/seller-order-response.spec.ts`.
+- Tests: `backend/src/modules/orders/{orders.seller-response.spec.ts,orders.service.spec.ts}`, `backend/src/modules/notifications/whatsapp.service.spec.ts`, `backend/test/migrations/029_seller_order_response.spec.ts`, `e2e/tests/seller-order-response.spec.ts`.
 
 ## How to test
 
