@@ -334,7 +334,7 @@ export class AdminService {
     }
 
     const data = users.map((user) => {
-      const { password, lastOtp, ...profile } = user;
+      const { password, lastOtp, sessionVersion, ...profile } = user;
       const stats = statsByCustomer[user.id] ?? {
         totalOrders: 0,
         totalSpent: 0,

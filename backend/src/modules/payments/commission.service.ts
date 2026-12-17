@@ -106,9 +106,9 @@ export class CommissionService {
       const weekLabel = bill.weekStartDate
         ? formatWeekLabel(bill.weekStartDate, bill.billDate)
         : bill.billDate;
-      this.logger.log(`📲 Reminder → ${bill.shop.name} | Week ${weekLabel} | Due: ₹${total}`);
+      this.logger.log(`Commission reminder due: ${bill.shop.name} | Week ${weekLabel} | ₹${total}`);
 
-      if (bill.shop?.phone) {
+      if (bill.shop?.contactPhone) {
         this.whatsappService
           .sendCommissionReminder(
             bill.shop.contactPhone,

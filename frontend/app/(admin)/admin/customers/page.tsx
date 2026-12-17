@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Eye, MoreHorizontal, RefreshCw, Search } from 'lucide-react';
+import { Eye, KeyRound, MoreHorizontal, RefreshCw, Search } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -36,6 +36,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { AdminPagination } from '@/components/admin/admin-pagination';
 import { useAdminCustomers, type AdminCustomer } from '@/hooks/use-admin-customers';
 import { useAdminOrders } from '@/hooks/use-admin-orders';
+import { AdminPasswordResetDialog, type ResetTarget } from '@/components/admin/admin-password-reset-dialog';
 import { formatPrice, formatDate } from '@/lib/utils';
 import {
   statusColors,
@@ -58,6 +59,7 @@ export default function AdminCustomersPage() {
 
   const [selectedCustomer, setSelectedCustomer] = useState<AdminCustomer | null>(null);
   const [showOrders, setShowOrders] = useState(false);
+  const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
 
   const customerParams = useMemo(
     () => ({
@@ -251,6 +253,10 @@ export default function AdminCustomersPage() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                          <DropdownMenuItem onClick={() => setResetTarget({ id: customer.id, name: customer.name, phone: customer.phone, role: 'customer' })}>
+                            <KeyRound className="mr-2 h-4 w-4" />
+                            Reset password
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => openOrderHistory(customer)}>
                             <Eye className="mr-2 h-4 w-4" />
                             View order history
@@ -275,6 +281,7 @@ export default function AdminCustomersPage() {
         </CardContent>
       </Card>
 
+      {resetTarget && <AdminPasswordResetDialog key={resetTarget.id} target={resetTarget} onClose={() => setResetTarget(null)} />}
       <Dialog open={showOrders} onOpenChange={setShowOrders}>
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           <DialogHeader>

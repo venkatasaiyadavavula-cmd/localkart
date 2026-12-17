@@ -7,6 +7,7 @@ export interface User {
   email?: string;
   role: UserRole;
   isPhoneVerified: boolean;
+  mustChangePassword?: boolean;
   isActive: boolean;
   address?: string;
   latitude?: number;

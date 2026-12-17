@@ -24,7 +24,7 @@ export class WeeklyEarningsScheduler {
   // Every Friday 9 PM IST
   @Cron('0 21 * * 5', { timeZone: 'Asia/Kolkata' })
   async sendWeeklyEarnings() {
-    this.logger.log('📊 Sending weekly earnings summaries...');
+    this.logger.log('Weekly earnings notifications: processing');
  
     const now      = new Date();
     const friday   = new Date(now);
@@ -38,6 +38,7 @@ export class WeeklyEarningsScheduler {
     const shops = await this.shopRepo.find({ where: { status: 'approved' as any } });
  
     let sent = 0;
+    let notSent = 0;
     for (const shop of shops) {
       if (!shop.contactPhone) continue;
  
@@ -55,20 +56,17 @@ export class WeeklyEarningsScheduler {
       const commission    = orders.reduce((s, o) => s + Number(o.commissionAmount ?? 0), 0);
       const netEarnings   = grossEarnings - commission;
  
-      await this.whatsappService.sendWeeklyEarningsSummary(
-        shop.contactPhone,
-        shop.name,
-        weekLabel,
-        orders.length,
-        grossEarnings,
-        commission,
-        netEarnings,
-      ).catch(e => this.logger.error(`Weekly earnings WA failed for ${shop.name}: ${e.message}`));
- 
-      sent++;
+      try {
+        const delivered = await this.whatsappService.sendWeeklyEarningsSummary(
+          shop.contactPhone, shop.name, weekLabel, orders.length, grossEarnings, commission, netEarnings,
+        );
+        if (delivered === true) sent++; else notSent++;
+      } catch {
+        notSent++;
+      }
     }
  
-    this.logger.log(`✅ Weekly earnings sent to ${sent} shops`);
+    this.logger.log(`Weekly earnings notifications: ${sent} sent, ${notSent} not sent`);
   }
  
   // API: get earnings data for seller dashboard

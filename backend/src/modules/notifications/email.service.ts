@@ -18,7 +18,7 @@ export class EmailService {
         },
       });
     } else {
-      this.logger.warn('SMTP not configured. Emails will be logged only.');
+      this.logger.warn('SMTP not configured. Emails will not be sent.');
     }
   }
 
@@ -33,7 +33,8 @@ export class EmailService {
         });
         this.logger.log(`Email sent to ${to}`);
       } else {
-        this.logger.log(`[MOCK EMAIL] To: ${to}, Subject: ${subject}`);
+        this.logger.warn('Email not sent: provider not configured');
+        return false;
       }
       return true;
     } catch (error) {

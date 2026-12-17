@@ -36,6 +36,7 @@ export class StaffWorkService {
       shopId: staffUser.shopId,
       shopName: shop?.name ?? staffUser.shopName,
       permissions: staffUser.permissions,
+      mustChangePassword: staffUser.mustChangePassword === true,
     };
   }
 

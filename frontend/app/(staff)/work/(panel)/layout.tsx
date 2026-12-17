@@ -18,13 +18,13 @@ const nav = [
 
 export default function WorkPanelLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { token, staff, logout, _hasHydrated } = useStaffAuth();
+  const { token, staff, logout, _hasHydrated, setStaff } = useStaffAuth();
 
   const effectiveToken =
     token ??
     (typeof window !== 'undefined' ? localStorage.getItem('staffAccessToken') : null);
 
-  const { error } = useQuery({
+  const { error, data } = useQuery({
     queryKey: ['staff', 'me'],
     queryFn: () => staffWorkApi.getProfile(),
     enabled: !!effectiveToken,
@@ -34,7 +34,14 @@ export default function WorkPanelLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     if (!_hasHydrated) return;
     if (!effectiveToken) router.replace('/work/login');
-  }, [_hasHydrated, effectiveToken, router]);
+    else if (staff?.mustChangePassword === true) router.replace('/work/set-password');
+  }, [_hasHydrated, effectiveToken, staff?.mustChangePassword, router]);
+
+  useEffect(() => {
+    if (data && staff && (data as any).mustChangePassword === true && staff.mustChangePassword !== true) {
+      setStaff({ ...staff, mustChangePassword: true });
+    }
+  }, [data, staff, setStaff]);
 
   useEffect(() => {
     if (error && (error as any)?.response?.status === 401) {
@@ -43,7 +50,7 @@ export default function WorkPanelLayout({ children }: { children: React.ReactNod
     }
   }, [error, logout, router]);
 
-  if (!_hasHydrated || !effectiveToken || !staff) {
+  if (!_hasHydrated || !effectiveToken || !staff || staff.mustChangePassword === true) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />

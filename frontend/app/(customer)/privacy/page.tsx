@@ -7,7 +7,7 @@ export default function PrivacyPage() {
         <h2 className="text-lg font-semibold text-gray-800 mt-6">1. Information We Collect</h2>
         <p>We collect your name, phone number, email, and delivery address to process orders. Location data is used to show nearby shops and estimate delivery times.</p>
         <h2 className="text-lg font-semibold text-gray-800 mt-6">2. How We Use Your Information</h2>
-        <p>Your information is used to process orders, send order updates via WhatsApp/SMS, and improve our service. We do not sell your personal data to third parties.</p>
+        <p>Your information is used to process orders, send order updates via WhatsApp/SMS when available; you can also track orders in LocalKart, and improve our service. We do not sell your personal data to third parties.</p>
         <h2 className="text-lg font-semibold text-gray-800 mt-6">3. Data Sharing</h2>
         <p>Order details are shared with the relevant seller to fulfill your order. We use Cash on Delivery — you pay the delivery person when your order arrives. We do not store card or UPI payment details on our servers.</p>
         <h2 className="text-lg font-semibold text-gray-800 mt-6">4. Your Rights</h2>

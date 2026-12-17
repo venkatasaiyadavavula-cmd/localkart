@@ -24,6 +24,7 @@ interface User {
   email?: string;
   role: 'customer' | 'seller' | 'admin';
   isPhoneVerified: boolean;
+  mustChangePassword?: boolean;
   profileImage?: string;
   shopId?: string;
   address?: string;
@@ -42,6 +43,7 @@ interface AuthStore {
   setUser: (user: User | null) => void;
   setHasHydrated: (state: boolean) => void;
   refreshSession: () => Promise<void>;
+  changePassword: (newPassword: string) => Promise<void>;
 }
 
 function mapProfileToUser(profile: Record<string, unknown>): User {
@@ -53,6 +55,7 @@ function mapProfileToUser(profile: Record<string, unknown>): User {
     email: profile.email as string | undefined,
     role: profile.role as User['role'],
     isPhoneVerified: (profile.isPhoneVerified as boolean) ?? false,
+    mustChangePassword: profile.mustChangePassword === true,
     profileImage: profile.profileImage as string | undefined,
     shopId: (profile.shopId as string | undefined) ?? shop?.id,
     address: profile.address as string | undefined,
@@ -102,11 +105,22 @@ export const useAuthStore = create<AuthStore>()(
           if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
           setAuthCookie(accessToken);
           set({ user, isAuthenticated: true, isLoading: false });
-          useCartStore.getState().syncWithServer().catch(() => {});
+          if (user?.mustChangePassword !== true) useCartStore.getState().syncWithServer().catch(() => {});
         } catch (error: any) {
           set({ isLoading: false });
           throw error;
         }
+      },
+
+      changePassword: async (newPassword) => {
+        const { data } = await apiClient.post('/auth/change-password', { newPassword }, { skipErrorToast: true, timeout: 15_000 });
+        const payload = data.data ?? data;
+        if (!payload?.accessToken || !payload?.user) throw new Error('Could not save your new password.');
+        localStorage.setItem('accessToken', payload.accessToken);
+        if (payload.refreshToken) localStorage.setItem('refreshToken', payload.refreshToken);
+        setAuthCookie(payload.accessToken);
+        set({ user: { ...payload.user, mustChangePassword: false }, isAuthenticated: true, isLoading: false });
+        useCartStore.getState().syncWithServer().catch(() => {});
       },
 
       register: async (data) => {
@@ -172,7 +186,7 @@ export const useAuthStore = create<AuthStore>()(
             if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
             setAuthCookie(accessToken);
             set({ user, isAuthenticated: true });
-            useCartStore.getState().syncWithServer().catch(() => {});
+            if (user?.mustChangePassword !== true) useCartStore.getState().syncWithServer().catch(() => {});
           }
           set({ isLoading: false });
           return data.data;

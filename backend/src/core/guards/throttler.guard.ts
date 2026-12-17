@@ -15,6 +15,12 @@ import {
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
   protected async shouldSkip(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest();
+    const path = (request?.path ?? request?.url ?? '').split('?')[0];
+    // A security-sensitive admin reset must remain rate limited even in QA.
+    if (request?.method === 'POST' && /\/admin\/users\/[^/]+\/reset-password\/?$/.test(path)) {
+      return super.shouldSkip(context);
+    }
     if (this.hasValidQaBypass(context)) {
       return true;
     }

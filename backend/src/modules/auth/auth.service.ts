@@ -3,6 +3,7 @@ import {
   BadRequestException,
   UnauthorizedException,
   ServiceUnavailableException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -16,6 +17,9 @@ import { SendOtpDto, VerifyOtpDto } from './dto/otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { WhatsappService } from '../notifications/whatsapp.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { sessionVersion, sessionVersionMatches, validNewPassword } from '../../core/utils/password-security';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { randomInt } from 'crypto';
 
 @Injectable()
 export class AuthService {
@@ -59,15 +63,14 @@ export class AuthService {
       email: email || null,
       password: hashedPassword,
       role: UserRole.CUSTOMER,
-      isPhoneVerified: true,
+      isPhoneVerified: false,
     });
 
     await this.userRepository.save(user);
 
     if (user.email) {
-      this.notificationsService
-        .sendWelcomeEmail(user.email, user.name)
-        .catch((e) => this.logger.error('Welcome email failed: ' + e.message));
+      void Promise.resolve().then(() => this.notificationsService.sendWelcomeEmail(user.email, user.name))
+        .catch(() => this.logger.warn('Welcome email unavailable'));
     }
 
     return {
@@ -93,6 +96,7 @@ export class AuthService {
         email: user.email,
         role: user.role,
         isPhoneVerified: user.isPhoneVerified,
+        mustChangePassword: user.mustChangePassword === true,
       },
     };
   }
@@ -107,7 +111,7 @@ export class AuthService {
       ],
     });
 
-    if (!user) return null;
+    if (!user || user.isActive === false || !user.password) return null;
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) return null;
@@ -115,7 +119,14 @@ export class AuthService {
     return user;
   }
 
+  private assertWhatsAppOtp() {
+    if (process.env.WHATSAPP_ENABLED !== 'true') {
+      throw new ServiceUnavailableException('WhatsApp verification is unavailable. Please sign in with your password or contact LocalKart support.');
+    }
+  }
+
   async sendOtp(sendOtpDto: SendOtpDto) {
+    this.assertWhatsAppOtp();
     const { phone } = sendOtpDto;
     const normalizedPhone = this.normalizePhone(phone);
 
@@ -128,7 +139,7 @@ export class AuthService {
     }
 
     // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = randomInt(100000, 1000000).toString();
 
     // Save OTP to DB
     await this.userRepository.query(
@@ -148,6 +159,7 @@ export class AuthService {
   }
 
   async verifyOtp(verifyOtpDto: VerifyOtpDto) {
+    this.assertWhatsAppOtp();
     const { phone, otp } = verifyOtpDto;
     const normalizedPhone = this.normalizePhone(phone);
 
@@ -196,11 +208,13 @@ export class AuthService {
         email: user.email,
         role: user.role,
         isPhoneVerified: true,
+        mustChangePassword: userEntity.mustChangePassword === true,
       },
     };
   }
 
   async resetPassword(dto: ResetPasswordDto) {
+    this.assertWhatsAppOtp();
     const { phone, otp, newPassword } = dto;
     const normalizedPhone = this.normalizePhone(phone);
 
@@ -214,6 +228,10 @@ export class AuthService {
     }
 
     const user = users[0];
+    if (user.role === UserRole.ADMIN) throw new ForbiddenException('Administrator passwords cannot be reset here');
+    if (user.mustChangePassword === true) {
+      throw new BadRequestException('Use your temporary password to sign in and set a new password.');
+    }
     const otpExpiryTime = 5 * 60 * 1000;
 
     if (
@@ -228,12 +246,39 @@ export class AuthService {
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await this.userRepository.query(
-      `UPDATE users SET password = $1, "lastOtp" = null, "lastOtpSentAt" = null WHERE phone = $2`,
+    const result = await this.userRepository.query(
+      `UPDATE users SET password = $1, "lastOtp" = null, "lastOtpSentAt" = null, "sessionVersion" = COALESCE("sessionVersion", 0) + 1 WHERE phone = $2 AND ("mustChangePassword" IS NOT TRUE)`,
       [hashedPassword, normalizedPhone],
     );
+    if (result?.[1] === 0) throw new BadRequestException('Use your temporary password to sign in and set a new password.');
 
     return { message: 'Password reset successfully. You can now login with your new password.' };
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    if (!validNewPassword(dto.newPassword)) {
+      throw new BadRequestException('Password must be between 6 and 50 characters.');
+    }
+    const change = async (repo: Repository<User>) => {
+      const user = await repo.findOne({ where: { id: userId, isActive: true }, lock: { mode: 'pessimistic_write' } });
+      if (!user) throw new UnauthorizedException('User not found or inactive');
+      if (user.mustChangePassword !== true) throw new BadRequestException('No password change is required.');
+      if (dto.currentPassword && !(await bcrypt.compare(dto.currentPassword, user.password))) {
+        throw new BadRequestException('Current password is incorrect.');
+      }
+      if (await bcrypt.compare(dto.newPassword, user.password)) {
+        throw new BadRequestException('New password must differ from your temporary password.');
+      }
+      const password = await bcrypt.hash(dto.newPassword, 10);
+      const nextVersion = sessionVersion(user.sessionVersion) + 1;
+      await repo.save({ ...user, password, mustChangePassword: false, sessionVersion: nextVersion });
+      Object.assign(user, { password, mustChangePassword: false, sessionVersion: nextVersion });
+      return user;
+    };
+    const user = this.userRepository.manager?.transaction
+      ? await this.userRepository.manager.transaction((manager) => change(manager.getRepository(User)))
+      : await change(this.userRepository);
+    return this.login(user);
   }
 
   async logout(userId: string) {
@@ -253,7 +298,9 @@ export class AuthService {
         throw new UnauthorizedException('Staff sessions cannot be refreshed via this endpoint');
       }
       const user = await this.userRepository.findOne({ where: { id: payload.sub, isActive: true } });
-      if (!user) throw new UnauthorizedException('User not found');
+      if (!user || !sessionVersionMatches(payload.sv, user.sessionVersion)) {
+        throw new UnauthorizedException('Session revoked. Please sign in again.');
+      }
       return this.generateTokens(user);
     } catch (e) {
       if (e instanceof UnauthorizedException) throw e;
@@ -262,13 +309,13 @@ export class AuthService {
   }
 
   private async generateTokens(user: User) {
-    const base = { sub: user.id, phone: user.phone, role: user.role };
+    const base = { sub: user.id, phone: user.phone, role: user.role, sv: sessionVersion(user.sessionVersion) };
     const accessToken = this.jwtService.sign(
       { ...base, typ: 'access' },
       { expiresIn: process.env.JWT_EXPIRES_IN || '7d' },
     );
     const refreshToken = this.jwtService.sign(
-      { sub: user.id, typ: 'refresh' },
+      { sub: user.id, typ: 'refresh', sv: sessionVersion(user.sessionVersion) },
       { expiresIn: '30d' },
     );
     return { accessToken, refreshToken };

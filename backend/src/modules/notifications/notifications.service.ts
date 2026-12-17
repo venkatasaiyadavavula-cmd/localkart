@@ -14,8 +14,9 @@ export class NotificationsService {
   ) {}
  
   private async whatsapp(action: string, send: () => Promise<boolean>): Promise<boolean> {
+    if (process.env.WHATSAPP_ENABLED !== 'true') return false;
     try {
-      return (await send()) !== false;
+      return (await send()) === true;
     } catch {
       this.logger.warn(`WhatsApp ${action} failed`);
       return false;
@@ -41,19 +42,19 @@ export class NotificationsService {
  
   async sendLoginOtp(phone: string, otp: string) {
     const message = `Your LocalKart login OTP is: ${otp}. Valid for 5 minutes.`;
-    await this.smsService.sendSms(phone, message);
+    return this.smsService.sendSms(phone, message);
   }
  
   async sendWelcomeEmail(email: string, name: string) {
     const subject = 'Welcome to LocalKart!';
     const html    = `<h1>Welcome ${name}!</h1><p>Thank you for joining LocalKart.</p>`;
-    await this.emailService.sendEmail(email, subject, html);
+    return this.emailService.sendEmail(email, subject, html);
   }
  
   async sendOrderConfirmationEmail(email: string, orderDetails: any) {
     const subject = `Order placed - ${orderDetails.orderNumber}`;
     const html    = `<h1>Order placed</h1><p>Your order #${orderDetails.orderNumber} is waiting for the seller to respond.</p>`;
-    await this.emailService.sendEmail(email, subject, html);
+    return this.emailService.sendEmail(email, subject, html);
   }
  
   // ─── WhatsApp: order placed (customer) ───────────────────────
@@ -112,7 +113,7 @@ export class NotificationsService {
     };
     const subject = subjects[event] ?? `Return update — Order #${orderNumber}`;
     const html = `<h1>LocalKart Return Update</h1>${bodies[event] ?? ''}`;
-    await this.emailService.sendEmail(email, subject, html);
+    return this.emailService.sendEmail(email, subject, html);
   }
 
   async sendReturnStatusWhatsAppToSeller(
@@ -146,7 +147,7 @@ export class NotificationsService {
     };
     const subject = subjects[event] ?? `Return update — Order #${orderNumber}`;
     const html = `<h1>LocalKart Seller Return Update</h1>${bodies[event] ?? ''}`;
-    await this.emailService.sendEmail(email, subject, html);
+    return this.emailService.sendEmail(email, subject, html);
   }
  
   // ─── WhatsApp: new order alert (seller) ──────────────────────

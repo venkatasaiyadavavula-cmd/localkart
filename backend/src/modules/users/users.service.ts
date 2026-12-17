@@ -29,8 +29,8 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    const { password, lastOtp, ...userProfile } = user;
-    return userProfile;
+    const { password, lastOtp, sessionVersion, ...userProfile } = user;
+    return { ...userProfile, mustChangePassword: user.mustChangePassword === true };
   }
 
   async updateProfile(userId: string, updateProfileDto: UpdateProfileDto) {
@@ -49,6 +49,11 @@ export class UsersService {
       }
     }
 
+    // Forced resets must use the dedicated, session-rotating endpoint.
+    if (user.mustChangePassword === true) {
+      throw new BadRequestException('Set a new password before continuing.');
+    }
+
     // Update password if provided
     if (updateProfileDto.password) {
       if (!updateProfileDto.currentPassword) {
@@ -62,6 +67,7 @@ export class UsersService {
         throw new BadRequestException('Current password is incorrect');
       }
       user.password = await bcrypt.hash(updateProfileDto.password, 10);
+      user.sessionVersion = (user.sessionVersion ?? 0) + 1;
     }
 
     // Update other fields
@@ -74,8 +80,8 @@ export class UsersService {
 
     await this.userRepository.save(user);
 
-    const { password, lastOtp, ...updatedProfile } = user;
-    return updatedProfile;
+    const { password, lastOtp, sessionVersion, ...updatedProfile } = user;
+    return { ...updatedProfile, mustChangePassword: false };
   }
 
   async getUserById(id: string) {
@@ -86,8 +92,8 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    const { password, lastOtp, ...userData } = user;
-    return userData;
+    const { password, lastOtp, sessionVersion, ...userData } = user;
+    return { ...userData, mustChangePassword: user.mustChangePassword === true };
   }
 
   async deactivateUser(id: string) {

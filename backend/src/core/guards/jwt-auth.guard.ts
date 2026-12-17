@@ -26,11 +26,19 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     const request = context.switchToHttp().getRequest();
     const user = request.user;
-    if (user?.role === 'staff') {
-      const path: string = request.path ?? request.url ?? '';
-      if (!path.includes(STAFF_API_PREFIX)) {
-        throw new ForbiddenException('Staff accounts must use the work portal API');
-      }
+    const path = (request.path ?? request.url ?? '').split('?')[0].replace(/^\/api\/v1(?=\/)/, '').replace(/\/$/, '');
+    const method = (request.method ?? 'GET').toUpperCase();
+    if (user?.role === 'staff' && !path.startsWith(`${STAFF_API_PREFIX}/`) && path !== STAFF_API_PREFIX) {
+      throw new ForbiddenException('Staff accounts must use the work portal API');
+    }
+    if (user?.mustChangePassword === true) {
+      const allowed = user.role === 'staff'
+        ? (path === '/staff/work/me' && method === 'GET') ||
+          (['/staff/work/password', '/staff/work/change-password'].includes(path) && method === 'POST')
+        : (path === '/users/profile' && method === 'GET') ||
+          (path === '/auth/change-password' && method === 'POST') ||
+          (path === '/auth/logout' && method === 'POST');
+      if (!allowed) throw new ForbiddenException('Set a new password before continuing.');
     }
     return true;
   }

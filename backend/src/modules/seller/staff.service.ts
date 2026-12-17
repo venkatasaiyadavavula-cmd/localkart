@@ -10,6 +10,8 @@ import { StaffMember, StaffRole, StaffStatus } from '../../core/entities/staff-m
 import { Shop } from '../../core/entities/shop.entity';
 import { MAX_STAFF, ROLE_PERMISSIONS, resolveStaffPermissions } from './staff-permissions';
 import { normalizeStaffLoginId } from './staff-login-id.util';
+import { sessionVersion, validNewPassword } from '../../core/utils/password-security';
+import { ChangePasswordDto } from '../auth/dto/change-password.dto';
 
 export { MAX_STAFF, ROLE_PERMISSIONS };
 
@@ -170,6 +172,39 @@ export class StaffService {
     return { success: true, staffId: staff.staffId, newPassword: password, message: 'Password reset. Share with team member.' };
   }
 
+  async changePassword(staffMemberId: string, dto: ChangePasswordDto) {
+    if (!validNewPassword(dto.newPassword)) {
+      throw new BadRequestException('Password must be between 6 and 50 characters.');
+    }
+    const change = async (repo: Repository<StaffMember>) => {
+      const staff = await repo.findOne({ where: { id: staffMemberId, status: StaffStatus.ACTIVE }, relations: ['shop'], lock: { mode: 'pessimistic_write' } });
+      if (!staff) throw new UnauthorizedException('Staff account not found or inactive');
+      if (staff.mustChangePassword !== true) throw new BadRequestException('No password change is required.');
+      if (dto.currentPassword && !(await bcrypt.compare(dto.currentPassword, staff.passwordHash))) {
+        throw new BadRequestException('Current password is incorrect.');
+      }
+      if (await bcrypt.compare(dto.newPassword, staff.passwordHash)) {
+        throw new BadRequestException('New password must differ from your temporary password.');
+      }
+      const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+      const nextVersion = sessionVersion(staff.sessionVersion) + 1;
+      const fields = { ...staff };
+      Reflect.deleteProperty(fields, 'shop');
+      await repo.save({ ...fields, passwordHash, mustChangePassword: false, sessionVersion: nextVersion });
+      Object.assign(staff, { passwordHash, mustChangePassword: false, sessionVersion: nextVersion });
+      return staff;
+    };
+    const staff = this.staffRepo.manager?.transaction
+      ? await this.staffRepo.manager.transaction((manager) => change(manager.getRepository(StaffMember)))
+      : await change(this.staffRepo);
+    const permissions = resolveStaffPermissions(staff.role);
+    const token = this.jwtService.sign({
+      sub: staff.id, staffId: staff.staffId, shopId: staff.shopId, role: 'staff',
+      staffRole: staff.role, permissions, sv: sessionVersion(staff.sessionVersion), typ: 'access',
+    });
+    return { token, staff: { id: staff.id, name: staff.name, staffId: staff.staffId, role: staff.role, shopName: staff.shop?.name, permissions, mustChangePassword: false } };
+  }
+
   async staffLogin(staffId: string, password: string) {
     const normalizedId = normalizeStaffLoginId(staffId);
     const staff = await this.staffRepo.findOne({
@@ -199,6 +234,7 @@ export class StaffService {
       role: 'staff',
       staffRole: staff.role,
       permissions,
+      sv: sessionVersion(staff.sessionVersion),
       typ: 'access',
     });
 
@@ -209,8 +245,9 @@ export class StaffService {
         name: staff.name,
         staffId: staff.staffId,
         role: staff.role,
-        shopName: staff.shop.name,
+        shopName: staff.shop?.name,
         permissions,
+        mustChangePassword: staff.mustChangePassword === true,
       },
     };
   }
