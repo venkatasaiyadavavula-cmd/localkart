@@ -134,7 +134,7 @@ export class TrackingGateway implements OnGatewayInit {
     this.server.to(`order:${orderId}`).emit('location-update', data);
   }
 
-  emitStatusUpdate(orderId: string, data: { status: string }) {
+  emitStatusUpdate(orderId: string, data: { status: string; sellerReasonCode?: string | null; sellerResponseDeadline?: Date | string | null }) {
     if (!this.server) return;
     this.server.to(`order:${orderId}`).emit('status-update', data);
   }

@@ -24,8 +24,8 @@ type Props = {
 export function OrderDeliveryOtpDialog({
   open,
   onOpenChange,
-  title = 'Confirm with OTP',
-  description = 'Enter the OTP sent to the customer\'s phone.',
+  title = 'Confirm with Delivery Code',
+  description = 'Enter the 6-digit Delivery Code shown in the customer’s order screen.',
   confirmLabel = 'Confirm',
   onVerify,
 }: Props) {
@@ -37,7 +37,7 @@ export function OrderDeliveryOtpDialog({
   }, [open]);
 
   const handleVerify = async () => {
-    if (otp.length < 4) return;
+    if (otp.length !== 6) return;
     setIsVerifying(true);
     try {
       await onVerify(otp);
@@ -69,7 +69,7 @@ export function OrderDeliveryOtpDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={handleVerify} disabled={isVerifying || otp.length < 4}>
+          <Button onClick={handleVerify} disabled={isVerifying || otp.length !== 6}>
             {isVerifying ? 'Verifying...' : confirmLabel}
           </Button>
         </DialogFooter>

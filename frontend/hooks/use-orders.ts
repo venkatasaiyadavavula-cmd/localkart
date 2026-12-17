@@ -6,6 +6,7 @@ import type { Order } from '@/types/order';
 export function useOrders(params: { status?: string } = {}) {
   return useQuery<Order[]>({
     queryKey: ['orders', params],
+    refetchInterval: 15000,
     queryFn: async () => {
       const searchParams = new URLSearchParams();
       searchParams.append('limit', '100');

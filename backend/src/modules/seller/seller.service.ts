@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between } from 'typeorm';
+import { Repository, Between, In } from 'typeorm';
 import slugify from 'slugify';
 import { Shop, ShopStatus, ManualOverride } from '../../core/entities/shop.entity';
 import { User } from '../../core/entities/user.entity';
@@ -212,8 +212,8 @@ export class SellerService {
       where: { shopId: shop.id },
     });
 
-    const pendingOtpOrders = await this.orderRepository.count({
-      where: { shopId: shop.id, status: OrderStatus.PENDING_OTP },
+    const waitingOrders = await this.orderRepository.count({
+      where: { shopId: shop.id, status: In([OrderStatus.WAITING_FOR_SELLER, OrderStatus.PENDING_OTP]) },
     });
 
     const pendingOrders = await this.orderRepository.count({
@@ -257,8 +257,8 @@ export class SellerService {
       activeProducts,
       lowStockProducts,
       totalOrders,
-      pendingOrders: pendingOtpOrders + pendingOrders,
-      pendingOtpOrders,
+      pendingOrders: waitingOrders + pendingOrders,
+      waitingOrders,
       confirmedOrders: pendingOrders,
       productsSold: Number(productsSold?.total || 0),
       totalRevenue: Number(totalRevenue?.total || 0),
@@ -269,7 +269,9 @@ export class SellerService {
       recentOrders: recentOrders.map((o) => ({
         id: o.id,
         orderNumber: o.orderNumber,
-        status: o.status,
+        status: o.status === OrderStatus.PENDING_OTP ? OrderStatus.WAITING_FOR_SELLER : o.status,
+        sellerResponseDeadline: o.sellerResponseDeadline ?? null,
+        sellerReasonCode: o.sellerReasonCode ?? null,
         totalAmount: o.totalAmount,
         customer: { name: o.customer?.name },
         createdAt: o.createdAt,

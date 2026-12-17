@@ -9,6 +9,7 @@ export function useSellerOrders(params: { status?: string; search?: string } = {
 
   const query = useQuery<Order[]>({
     queryKey: ['seller', 'orders', params],
+    refetchInterval: 15000,
     queryFn: async () => {
       const searchParams = new URLSearchParams();
       searchParams.append('limit', '100');
@@ -25,8 +26,8 @@ export function useSellerOrders(params: { status?: string; search?: string } = {
   });
 
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ orderId, status }: { orderId: string; status: string }) => {
-      return apiClient.put(`/orders/seller/${orderId}/status`, { status });
+    mutationFn: async ({ orderId, status, reasonCode, outOfStockProductIds }: { orderId: string; status: string; reasonCode?: string; outOfStockProductIds?: string[] }) => {
+      return ordersApi.updateOrderStatus(orderId, status, { reasonCode, outOfStockProductIds });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'orders'] });
@@ -49,8 +50,8 @@ export function useSellerOrders(params: { status?: string; search?: string } = {
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,
-    updateOrderStatus: (orderId: string, status: string) =>
-      updateStatusMutation.mutateAsync({ orderId, status }),
+    updateOrderStatus: (orderId: string, status: string, options: { reasonCode?: string; outOfStockProductIds?: string[] } = {}) =>
+      updateStatusMutation.mutateAsync({ orderId, status, ...options }),
     verifyOrderOtp: (orderId: string, otp: string) =>
       verifyOtpMutation.mutateAsync({ orderId, otp }),
   };

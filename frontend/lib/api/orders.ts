@@ -18,7 +18,7 @@ export interface CreateOrderData {
 
 export const ordersApi = {
   async createOrder(data: CreateOrderData) {
-    const response = await apiClient.post('/orders', data);
+    const response = await apiClient.post('/orders', data, { skipErrorToast: true });
     return unwrapApiData<{ id: string; orderNumber?: string }>(response.data);
   },
 
@@ -57,8 +57,8 @@ export const ordersApi = {
     return unwrapApiData(response.data);
   },
 
-  async updateOrderStatus(orderId: string, status: string, notes?: string) {
-    const response = await apiClient.put(`/orders/seller/${orderId}/status`, { status, notes });
+  async updateOrderStatus(orderId: string, status: string, options: { notes?: string; reasonCode?: string; outOfStockProductIds?: string[] } = {}) {
+    const response = await apiClient.put(`/orders/seller/${orderId}/status`, { status, ...options }, { skipErrorToast: true });
     return unwrapApiData(response.data);
   },
 

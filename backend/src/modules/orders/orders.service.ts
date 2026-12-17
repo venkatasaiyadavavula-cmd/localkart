@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, MoreThan } from 'typeorm';
 import { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../core/entities/order.entity';
 import { ReturnRequest } from '../../core/entities/return-request.entity';
 import { OrderItem } from '../../core/entities/order-item.entity';
@@ -29,6 +29,14 @@ import { FALLBACK_COMMISSION_RATE } from '../../core/constants/commission-rates.
 import { generateOrderNumber, generateOtp } from '../../core/utils/helpers';
 import { isShopCurrentlyOpen, getShopHoursStatus } from '../../core/utils/shop-hours.util';
 import { assertScopedResourceAccess } from '../../core/utils/scoped-access.util';
+import {
+  isSellerRejectionReason,
+  MAX_WAITING_ORDERS_PER_CUSTOMER,
+  SellerOrderReasonCode,
+  sellerResponseDeadline,
+} from '../../core/constants/order-seller-response';
+
+const WAITING_STATUSES = [OrderStatus.WAITING_FOR_SELLER, OrderStatus.PENDING_OTP];
 
 @Injectable()
 export class OrdersService {
@@ -63,9 +71,80 @@ export class OrdersService {
     const { deliveryAddress, ...rest } = order as Order & { shippingAddress?: unknown };
     return {
       ...rest,
+      status: order.status === OrderStatus.PENDING_OTP ? OrderStatus.WAITING_FOR_SELLER : order.status,
       deliveryAddress,
       shippingAddress: deliveryAddress,
     };
+  }
+
+  private isWaiting(order: Pick<Order, 'status'>): boolean {
+    return WAITING_STATUSES.includes(order.status);
+  }
+
+  private notify(action: string, send: () => Promise<unknown> | undefined) {
+    try {
+      const result = send();
+      if (result) void Promise.resolve(result).then((value) => { if (value === false && process.env.WHATSAPP_ENABLED === 'true') this.logger.warn(action); }).catch(() => this.logger.warn(action));
+    } catch {
+      this.logger.warn(action);
+    }
+  }
+
+  private statusPayload(order: Order) {
+    return { status: order.status === OrderStatus.PENDING_OTP ? OrderStatus.WAITING_FOR_SELLER : order.status, sellerReasonCode: order.sellerReasonCode ?? null, sellerResponseDeadline: order.sellerResponseDeadline ?? null };
+  }
+
+  private emitStatus(orderId: string, order: Order) {
+    try { this.trackingGateway.emitStatusUpdate(orderId, this.statusPayload(order)); } catch { this.logger.warn('Could not emit order status'); }
+  }
+
+  /** Lock only the order row: PostgreSQL cannot lock a nullable side of a relation join. */
+  private async lockedOrder(manager: EntityManager, where: { id: string; shopId?: string; customerId?: string }, relations: string[] = []) {
+    const repository = manager.getRepository(Order);
+    const locked = await repository.findOne({ where, lock: { mode: 'pessimistic_write' } });
+    if (!locked || !relations.length) return locked;
+    const details = await repository.findOne({ where, relations });
+    if (details) {
+      for (const relation of relations) if (details[relation] !== undefined) locked[relation] = details[relation];
+    }
+    return locked;
+  }
+
+  private async restoreStockOnce(manager: EntityManager, order: Order) {
+    if (order.stockRestoredAt) return;
+    const legacyCodReservation = order.paymentMethod === PaymentMethod.COD;
+    if (!order.stockReservedAt && !legacyCodReservation) return;
+    for (const item of order.items ?? []) {
+      await manager.increment(Product, { id: item.productId }, 'stock', item.quantity);
+    }
+    order.stockRestoredAt = new Date();
+  }
+
+  private async reserveLegacyStock(manager: EntityManager, order: Order) {
+    if (order.stockReservedAt || order.status !== OrderStatus.PENDING_OTP) return;
+    if (order.paymentMethod === PaymentMethod.COD) {
+      // The old COD flow already decremented stock when it created the order.
+      order.stockReservedAt = order.createdAt ?? new Date();
+      return;
+    }
+    for (const item of order.items ?? []) {
+      const product = await manager.getRepository(Product).findOne({ where: { id: item.productId }, lock: { mode: 'pessimistic_write' } });
+      if (!product || product.stock < item.quantity) {
+        throw new BadRequestException(`Product ${item.productName} is no longer available`);
+      }
+    }
+    for (const item of order.items ?? []) {
+      await manager.decrement(Product, { id: item.productId }, 'stock', item.quantity);
+    }
+    order.stockReservedAt = new Date();
+  }
+
+  private async markProductsOutOfStock(manager: EntityManager, order: Order, ids?: string[]) {
+    if (!ids?.length) return;
+    const selected = [...new Set(ids)];
+    const ordered = new Set((order.items ?? []).map((item) => item.productId));
+    if (selected.some((id) => !ordered.has(id))) throw new BadRequestException('Select only products from this order.');
+    await manager.update(Product, { id: In(selected) }, { status: ProductStatus.OUT_OF_STOCK });
   }
 
   private assertSellerNotOrderingOwnShop(
@@ -136,8 +215,21 @@ export class OrdersService {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
+    let committed = false;
 
     try {
+      // Serialize checkout attempts for this customer, including across different shops.
+      await queryRunner.manager.getRepository(User).findOne({ where: { id: userId }, lock: { mode: 'pessimistic_write' } });
+      const waitingCount = await queryRunner.manager.getRepository(Order).count({
+        where: [
+          { customerId: userId, status: In(WAITING_STATUSES), sellerResponseDeadline: IsNull() },
+          { customerId: userId, status: In(WAITING_STATUSES), sellerResponseDeadline: MoreThan(new Date()) },
+        ],
+      });
+      if (waitingCount >= MAX_WAITING_ORDERS_PER_CUSTOMER) {
+        throw new BadRequestException(`You can have up to ${MAX_WAITING_ORDERS_PER_CUSTOMER} orders waiting for sellers. Please wait for a seller to respond or cancel an existing order.`);
+      }
+
       const order = this.orderRepository.create({
         orderNumber,
         customerId: userId,
@@ -150,15 +242,13 @@ export class OrdersService {
         commissionAmount,
         paymentMethod,
         paymentStatus: PaymentStatus.PENDING,
-        status: OrderStatus.PENDING_OTP,
+        status: OrderStatus.WAITING_FOR_SELLER,
+        sellerResponseDeadline: sellerResponseDeadline(),
         deliveryAddress: shippingAddress,
         deliveryNotes,
-        deliveryOtp: generateOtp(),
       });
 
       const savedOrder = await queryRunner.manager.save(order);
-
-      const isCod = paymentMethod === PaymentMethod.COD;
 
       for (const item of cart.items) {
         const lockedProduct = await queryRunner.manager
@@ -168,7 +258,7 @@ export class OrdersService {
           .where('product.id = :id', { id: item.productId })
           .getOne();
 
-        if (!lockedProduct) {
+        if (!lockedProduct || (lockedProduct.status && lockedProduct.status !== ProductStatus.APPROVED)) {
           throw new BadRequestException(`Product ${item.name} is no longer available`);
         }
         if (lockedProduct.stock < item.quantity) {
@@ -191,69 +281,58 @@ export class OrdersService {
         });
         await queryRunner.manager.save(orderItem);
 
-        if (isCod) {
-          lockedProduct.stock -= item.quantity;
-          lockedProduct.orderCount += 1;
-          await queryRunner.manager.save(lockedProduct);
-        }
+        lockedProduct.stock -= item.quantity;
+        if (paymentMethod === PaymentMethod.COD) lockedProduct.orderCount += 1;
+        await queryRunner.manager.save(lockedProduct);
       }
 
-      if (isCod) {
+      savedOrder.stockReservedAt = new Date();
+      await queryRunner.manager.save(savedOrder);
+      if (paymentMethod === PaymentMethod.COD) {
         shop.totalOrders += 1;
         await queryRunner.manager.save(shop);
-        await this.cartService.clearCart(userId);
       }
-
-      if (process.env.NODE_ENV !== 'production') {
-        this.logger.debug(`Order OTP generated for ${orderNumber}`);
-      }
-      this.notificationsService
-        .sendDeliveryOtp(user.phone, savedOrder.deliveryOtp)
-        .catch((e) => this.logger.error('Delivery OTP SMS failed: ' + e.message));
-
       await queryRunner.commitTransaction();
+      committed = true;
+      this.notify('Cart clear failed', () => this.cartService.clearCart(userId));
 
-      const fullOrder = await this.orderRepository.findOne({
-        where: { id: savedOrder.id },
-        relations: ['items', 'shop', 'customer'],
-      });
+      let fullOrder = savedOrder;
+      try {
+        fullOrder = await this.orderRepository.findOne({ where: { id: savedOrder.id }, relations: ['items', 'shop', 'customer'] }) ?? savedOrder;
+      } catch (error) {
+        this.logger.warn('Could not reload placed order');
+      }
 
       if (fullOrder.customer?.email) {
-        this.notificationsService
-          .sendOrderConfirmationEmail(fullOrder.customer.email, {
-            orderNumber: fullOrder.orderNumber,
-            totalAmount: fullOrder.finalAmount,
-          })
-          .catch((e) => this.logger.error('Order confirmation email failed: ' + e.message));
+        this.notify('Order email failed', () => this.notificationsService.sendOrderConfirmationEmail(fullOrder.customer.email, {
+          orderNumber: fullOrder.orderNumber,
+          totalAmount: fullOrder.finalAmount,
+        }));
       }
 
       delete fullOrder.deliveryOtp;
-      delete fullOrder.customer.password;
+      if (fullOrder.customer) delete fullOrder.customer.password;
 
-      // WhatsApp: scam-warning notification to customer (3 languages)
       if (fullOrder.customer?.phone) {
-        const itemsSummary = fullOrder.items
-          .slice(0, 2)
-          .map((i) => i.productName)
-          .join(', ') + (fullOrder.items.length > 2 ? ` +${fullOrder.items.length - 2} more` : '');
-
-        this.notificationsService.sendOrderPlacedWhatsApp(
+        this.notify('WhatsApp customer failed', () => this.notificationsService.sendOrderPlacedWhatsApp(
           fullOrder.customer.phone,
           fullOrder.customer.name,
           fullOrder.orderNumber,
-          fullOrder.shop.name,
+          fullOrder.shop?.name ?? shop.name,
           fullOrder.totalAmount,
           fullOrder.paymentMethod as 'cod' | 'razorpay',
-        ).catch((e) => this.logger.error('WhatsApp customer failed: ' + e.message));
-
-        // WhatsApp: new order alert to seller
-        this.notificationsService.sendNewOrderWhatsApp(
-          fullOrder.shop.contactPhone,
-          fullOrder.shop.name,
+        ));
+      }
+      if (fullOrder.shop?.contactPhone || shop.contactPhone) {
+        const items = fullOrder.items ?? [];
+        const itemsSummary = items.slice(0, 2).map((i) => i.productName).join(', ') + (items.length > 2 ? ` +${items.length - 2} more` : '');
+        this.notify('WhatsApp seller failed', () => this.notificationsService.sendNewOrderWhatsApp(
+          fullOrder.shop?.contactPhone ?? shop.contactPhone,
+          fullOrder.shop?.name ?? shop.name,
           fullOrder.orderNumber,
           itemsSummary,
           fullOrder.totalAmount,
-        ).catch((e) => this.logger.error('WhatsApp seller failed: ' + e.message));
+        ));
       }
 
       return {
@@ -263,7 +342,8 @@ export class OrdersService {
         shopStatusMessage: hoursStatus.statusMessage,
       };
     } catch (error) {
-      await queryRunner.rollbackTransaction();
+      if (!committed) await queryRunner.rollbackTransaction();
+      if (error instanceof BadRequestException) throw error;
       this.logger.error(`Order creation failed: ${error.message}`, error.stack);
       throw new BadRequestException('Failed to create order: ' + error.message);
     } finally {
@@ -292,73 +372,37 @@ export class OrdersService {
       relations: ['shop', 'customer'],
     });
 
-    if (!order) {
-      throw new NotFoundException('Order not found');
-    }
+    if (!order) throw new NotFoundException('Order not found');
 
     if (currentUser.role === UserRole.CUSTOMER && order.customerId !== currentUser.id) {
-      throw new ForbiddenException('You can only verify OTP for your own orders');
+      throw new ForbiddenException('You can only verify the Delivery Code for your own orders');
     }
     if (currentUser.role === UserRole.SELLER) {
       const isBuyer = order.customerId === currentUser.id;
-      const isShopOwner = order.shop.ownerId === currentUser.id;
-      if (!isBuyer && !isShopOwner) {
-        throw new ForbiddenException('You can only verify OTP for your orders or your shop orders');
-      }
+      const isShopOwner = order.shop?.ownerId === currentUser.id;
+      if (!isBuyer && !isShopOwner) throw new ForbiddenException('You can only verify the Delivery Code for your orders or your shop orders');
     }
     if (currentUser.role === 'staff' && order.shopId !== currentUser.shopId) {
-      throw new ForbiddenException('You can only verify OTP for your shop orders');
+      throw new ForbiddenException('You can only verify the Delivery Code for your shop orders');
     }
 
-    if (order.deliveryOtp !== otp) {
-      throw new BadRequestException('Invalid OTP');
+    if (order.status !== OrderStatus.OUT_FOR_DELIVERY) {
+      throw new BadRequestException('Delivery Code is available only when the order is out for delivery');
     }
+    if (!otp || order.deliveryOtp !== otp) throw new BadRequestException('Invalid Delivery Code');
 
-    const actAsCustomer =
-      currentUser.role === UserRole.CUSTOMER ||
-      (currentUser.role === UserRole.SELLER && order.customerId === currentUser.id);
-
-    if (actAsCustomer) {
-      if (order.status === OrderStatus.PENDING_OTP) {
-        order.status = OrderStatus.CONFIRMED;
-        order.confirmedAt = new Date();
-        order.deliveryOtp = null;
-      } else if (order.status === OrderStatus.OUT_FOR_DELIVERY) {
-        markOrderDelivered(order);
-      } else {
-        throw new BadRequestException('Order is not ready for OTP verification');
-      }
-    } else if (currentUser.role === UserRole.SELLER) {
-      if (order.status !== OrderStatus.PENDING_OTP) {
-        throw new BadRequestException('Order is not pending OTP');
-      }
-      order.status = OrderStatus.CONFIRMED;
-      order.confirmedAt = new Date();
-      order.deliveryOtp = null;
-    } else if (currentUser.role === 'staff') {
-      if (order.status === OrderStatus.PENDING_OTP) {
-        order.status = OrderStatus.CONFIRMED;
-        order.confirmedAt = new Date();
-        order.deliveryOtp = null;
-      } else if (order.status === OrderStatus.OUT_FOR_DELIVERY) {
-        markOrderDelivered(order);
-      } else {
-        throw new BadRequestException('Order is not ready for OTP verification');
-      }
-    }
-
+    markOrderDelivered(order);
     await this.orderRepository.save(order);
+    this.emitStatus(orderId, order);
 
-    this.trackingGateway.emitStatusUpdate(orderId, { status: order.status });
-
-    delete order.customer?.password;
-    return { message: 'OTP verified successfully', order };
+    if (order.customer) delete order.customer.password;
+    return { message: 'Delivery Code verified successfully', order };
   }
 
   async getUserOrders(userId: string, page: number, limit: number, status?: string) {
     const skip = (page - 1) * limit;
     const where: any = { customerId: userId };
-    if (status) where.status = status;
+    if (status) where.status = status === OrderStatus.WAITING_FOR_SELLER ? In(WAITING_STATUSES) : status;
 
     const [orders, total] = await this.orderRepository.findAndCount({
       where,
@@ -368,10 +412,12 @@ export class OrdersService {
       take: limit,
     });
 
-    orders.forEach((o) => delete o.deliveryOtp);
+    orders.forEach((o) => {
+      if (o.status !== OrderStatus.OUT_FOR_DELIVERY) delete o.deliveryOtp;
+    });
 
     return {
-      data: orders,
+      data: orders.map((order) => this.formatOrderResponse(order)),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -403,8 +449,9 @@ export class OrdersService {
       { staffShopId: shopId },
     );
 
-    delete order.deliveryOtp;
-    delete order.customer.password;
+    const isCustomer = order.customerId === userId && (role === UserRole.CUSTOMER || role === UserRole.SELLER);
+    if (!isCustomer || order.status !== OrderStatus.OUT_FOR_DELIVERY) delete order.deliveryOtp;
+    if (order.customer) delete order.customer.password;
 
     const returnRequest = await this.returnRepository.findOne({
       where: { orderId: id },
@@ -418,15 +465,13 @@ export class OrdersService {
   }
 
   async cancelOrder(orderId: string, userId: string, reason?: string) {
-    const order = await this.orderRepository.findOne({
-      where: { id: orderId, customerId: userId },
-      relations: ['items'],
-    });
-
-    if (!order) {
-      throw new NotFoundException('Order not found');
+    const order = await this.orderRepository.findOne({ where: { id: orderId, customerId: userId }, relations: ['items'] });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status === OrderStatus.CANCELLED) {
+      delete order.deliveryOtp;
+      return { message: 'Order cancelled successfully', order: this.formatOrderResponse(order) };
     }
-
+    if (order.status === OrderStatus.REJECTED) throw new BadRequestException('This order has already been rejected.');
     if (!this.stateMachine.canTransition(order.status, OrderStatus.CANCELLED)) {
       throw new BadRequestException(`Cannot cancel order in ${order.status} status`);
     }
@@ -434,37 +479,92 @@ export class OrdersService {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
-
     try {
-      for (const item of order.items) {
-        await queryRunner.manager.increment(
-          Product,
-          { id: item.productId },
-          'stock',
-          item.quantity,
-        );
+      const manager = queryRunner.manager;
+      const locked = await this.lockedOrder(manager, { id: orderId, customerId: userId }, ['items']);
+      if (!locked) throw new NotFoundException('Order not found');
+      if (locked.status === OrderStatus.CANCELLED) {
+        await queryRunner.commitTransaction();
+        delete locked.deliveryOtp;
+        return { message: 'Order cancelled successfully', order: this.formatOrderResponse(locked) };
       }
-
-      order.status = OrderStatus.CANCELLED;
-      order.cancelledAt = new Date();
-      order.cancellationReason = reason || 'Customer cancelled';
-
-      if (order.paymentMethod === PaymentMethod.RAZORPAY && order.paymentStatus === PaymentStatus.PAID) {
-        order.paymentStatus = PaymentStatus.PENDING;
+      if (locked.status === OrderStatus.REJECTED || !this.stateMachine.canTransition(locked.status, OrderStatus.CANCELLED)) {
+        throw new BadRequestException('This order can no longer be cancelled.');
       }
-
-      await queryRunner.manager.save(order);
+      if (this.isWaiting(locked) && locked.sellerResponseDeadline && new Date(locked.sellerResponseDeadline).getTime() <= Date.now()) {
+        locked.status = OrderStatus.CANCELLED;
+        locked.cancelledAt = new Date();
+        locked.sellerReasonCode = SellerOrderReasonCode.SELLER_NO_RESPONSE;
+      } else {
+        locked.status = OrderStatus.CANCELLED;
+        locked.cancelledAt = new Date();
+        locked.cancellationReason = reason || 'Customer cancelled';
+      }
+      await this.restoreStockOnce(manager, locked);
+      if (locked.paymentMethod === PaymentMethod.RAZORPAY && locked.paymentStatus === PaymentStatus.PAID) {
+        locked.paymentStatus = PaymentStatus.PENDING;
+      }
+      locked.deliveryOtp = null;
+      await manager.save(locked);
       await queryRunner.commitTransaction();
-
-      this.trackingGateway.emitStatusUpdate(orderId, { status: OrderStatus.CANCELLED });
-
-      delete order.deliveryOtp;
-      return { message: 'Order cancelled successfully', order };
+      this.emitStatus(orderId, locked);
+      delete locked.deliveryOtp;
+      return { message: 'Order cancelled successfully', order: this.formatOrderResponse(locked) };
     } catch (error) {
       await queryRunner.rollbackTransaction();
       throw error;
     } finally {
       await queryRunner.release();
+    }
+  }
+
+  /** Safe on restart and concurrent ticks: each candidate is rechecked under a row lock. */
+  async expireWaitingOrders(now = new Date()) {
+    const candidates = await this.orderRepository.find({
+      where: [
+        { status: In(WAITING_STATUSES), sellerResponseDeadline: IsNull() },
+        { status: In(WAITING_STATUSES), sellerResponseDeadline: LessThanOrEqual(now) },
+      ],
+      select: ['id'],
+      order: { createdAt: 'ASC' },
+      take: 200,
+    });
+    for (const candidate of candidates) {
+      const queryRunner = this.dataSource.createQueryRunner();
+      await queryRunner.connect();
+      await queryRunner.startTransaction();
+      try {
+        const order = await this.lockedOrder(queryRunner.manager, { id: candidate.id }, ['items', 'customer']);
+        if (!order || !this.isWaiting(order)) {
+          await queryRunner.commitTransaction();
+          continue;
+        }
+        if (!order.sellerResponseDeadline) {
+          order.sellerResponseDeadline = sellerResponseDeadline(now);
+          if (order.status === OrderStatus.PENDING_OTP && order.paymentMethod === PaymentMethod.COD && !order.stockReservedAt) order.stockReservedAt = order.createdAt ?? now;
+          await queryRunner.manager.save(order);
+          await queryRunner.commitTransaction();
+          continue;
+        }
+        if (new Date(order.sellerResponseDeadline).getTime() > now.getTime()) {
+          await queryRunner.commitTransaction();
+          continue;
+        }
+        order.status = OrderStatus.CANCELLED;
+        order.cancelledAt = now;
+        order.sellerReasonCode = SellerOrderReasonCode.SELLER_NO_RESPONSE;
+        order.deliveryOtp = null;
+        await this.restoreStockOnce(queryRunner.manager, order);
+        await queryRunner.manager.save(order);
+        await queryRunner.commitTransaction();
+        this.emitStatus(order.id, order);
+        if (order.customer?.phone) this.notify('WhatsApp timeout update failed', () => this.notificationsService.sendOrderStatusWhatsApp(order.customer.phone, order.customer.name, order.orderNumber, 'seller_no_response'));
+      } catch (error) {
+        await queryRunner.rollbackTransaction();
+        this.logger.warn(`Seller response scheduler failed for order ${candidate.id}`);
+      } finally {
+        await queryRunner.release();
+      }
     }
   }
 
@@ -476,7 +576,7 @@ export class OrdersService {
 
     const skip = (page - 1) * limit;
     const where: any = { shopId: shop.id };
-    if (status) where.status = status;
+    if (status) where.status = status === OrderStatus.WAITING_FOR_SELLER ? In(WAITING_STATUSES) : status;
 
     const [orders, total] = await this.orderRepository.findAndCount({
       where,
@@ -492,40 +592,97 @@ export class OrdersService {
     });
 
     return {
-      data: orders,
+      data: orders.map((order) => this.formatOrderResponse(order)),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }
 
-  async updateOrderStatusBySeller(
-    orderId: string,
-    sellerId: string,
-    updateDto: UpdateOrderStatusDto,
-  ) {
+  private async respondToWaitingOrder(orderId: string, shopId: string, dto: UpdateOrderStatusDto) {
+    if (dto.status === OrderStatus.REJECTED && !isSellerRejectionReason(dto.reasonCode)) {
+      throw new BadRequestException('Select one valid rejection reason.');
+    }
+    if (dto.outOfStockProductIds?.length && (dto.status !== OrderStatus.REJECTED || dto.reasonCode !== SellerOrderReasonCode.OUT_OF_STOCK)) {
+      throw new BadRequestException('Products can only be marked out of stock for OUT_OF_STOCK.');
+    }
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    let expired = false;
+    let committed = false;
+    try {
+      const manager = queryRunner.manager;
+      const order = await this.lockedOrder(manager, { id: orderId, shopId }, ['items', 'shop', 'customer']);
+      if (!order) throw new NotFoundException('Order not found');
+      if (order.status === OrderStatus.CONFIRMED && dto.status === OrderStatus.CONFIRMED) {
+        await queryRunner.commitTransaction();
+        committed = true;
+        delete order.deliveryOtp;
+        return this.formatOrderResponse(order);
+      }
+      if (order.status === OrderStatus.REJECTED && dto.status === OrderStatus.REJECTED && order.sellerReasonCode === dto.reasonCode) {
+        await queryRunner.commitTransaction();
+        committed = true;
+        delete order.deliveryOtp;
+        return this.formatOrderResponse(order);
+      }
+      if (!this.isWaiting(order)) throw new BadRequestException('This order is no longer waiting for a seller response.');
+      const now = new Date();
+      if (order.sellerResponseDeadline && new Date(order.sellerResponseDeadline).getTime() <= now.getTime()) {
+        order.status = OrderStatus.CANCELLED;
+        order.cancelledAt = now;
+        order.sellerReasonCode = SellerOrderReasonCode.SELLER_NO_RESPONSE;
+        await this.restoreStockOnce(manager, order);
+        expired = true;
+      } else if (dto.status === OrderStatus.CONFIRMED) {
+        await this.reserveLegacyStock(manager, order);
+        order.status = OrderStatus.CONFIRMED;
+        order.confirmedAt = now;
+        order.sellerReasonCode = null;
+      } else if (dto.status === OrderStatus.REJECTED) {
+        if (dto.outOfStockProductIds?.length) await this.markProductsOutOfStock(manager, order, dto.outOfStockProductIds);
+        order.status = OrderStatus.REJECTED;
+        order.cancelledAt = now;
+        order.sellerReasonCode = dto.reasonCode;
+        await this.restoreStockOnce(manager, order);
+      } else {
+        throw new BadRequestException('Use Reject and select a reason while an order is waiting.');
+      }
+      order.deliveryOtp = null;
+      await manager.save(order);
+      await queryRunner.commitTransaction();
+      committed = true;
+      this.emitStatus(orderId, order);
+      if (order.customer?.phone) this.notify('WhatsApp order status failed', () => this.notificationsService.sendOrderStatusWhatsApp(order.customer.phone, order.customer.name, order.orderNumber, expired ? 'seller_no_response' : order.status));
+      delete order.deliveryOtp;
+      if (order.customer) delete order.customer.password;
+      if (expired) throw new BadRequestException('The seller response window has ended. This order was cancelled.');
+      return this.formatOrderResponse(order);
+    } catch (error) {
+      if (!committed) await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async updateOrderStatusBySeller(orderId: string, sellerId: string, updateDto: UpdateOrderStatusDto) {
     const shop = await this.shopRepository.findOne({ where: { ownerId: sellerId } });
-    if (!shop) {
-      throw new NotFoundException('Shop not found');
-    }
-
-    const order = await this.orderRepository.findOne({
-      where: { id: orderId, shopId: shop.id },
-      relations: ['shop'],
-    });
-
-    if (!order) {
-      throw new NotFoundException('Order not found');
-    }
-
+    if (!shop) throw new NotFoundException('Shop not found');
+    const order = await this.orderRepository.findOne({ where: { id: orderId, shopId: shop.id }, relations: ['shop'] });
+    if (!order) throw new NotFoundException('Order not found');
     const { status, notes } = updateDto;
 
-    if (status === OrderStatus.DELIVERED) {
-      throw new BadRequestException(
-        'Delivered status can only be set via customer OTP verification. Ask the customer for their delivery OTP.',
-      );
+    if (this.isWaiting(order) && [OrderStatus.CONFIRMED, OrderStatus.REJECTED, OrderStatus.CANCELLED].includes(status)) {
+      return this.respondToWaitingOrder(orderId, shop.id, updateDto);
     }
+    if (order.status === OrderStatus.CONFIRMED && status === OrderStatus.CONFIRMED) { delete order.deliveryOtp; return this.formatOrderResponse(order); }
+    if (order.status === OrderStatus.REJECTED && status === OrderStatus.REJECTED && order.sellerReasonCode === updateDto.reasonCode) { delete order.deliveryOtp; return this.formatOrderResponse(order); }
+    if (status === OrderStatus.DELIVERED) throw new BadRequestException('Delivered status can only be set via Delivery Code verification. Ask the customer for their Delivery Code.');
+    if (status === OrderStatus.REJECTED && !isSellerRejectionReason(updateDto.reasonCode)) throw new BadRequestException('Select one valid rejection reason.');
+    if (!this.stateMachine.canTransition(order.status, status)) throw new BadRequestException(`Cannot transition from ${order.status} to ${status}`);
 
-    if (!this.stateMachine.canTransition(order.status, status)) {
-      throw new BadRequestException(`Cannot transition from ${order.status} to ${status}`);
+    if (status === OrderStatus.CANCELLED) {
+      return this.cancelBySeller(order, notes);
     }
 
     order.status = status;
@@ -536,46 +693,51 @@ export class OrdersService {
         order.deliveryLongitude = Number(order.shop.longitude);
         order.locationUpdatedAt = new Date();
       }
-      if (!order.deliveryStaffName) {
-        order.deliveryStaffName = 'Delivery Partner';
-      }
-      if (process.env.NODE_ENV !== 'production') {
-        this.logger.debug(`Delivery OTP generated for order ${order.orderNumber}`);
-      }
+      if (!order.deliveryStaffName) order.deliveryStaffName = 'Delivery Partner';
     }
-    if (notes) {
-      order.deliveryNotes = notes;
-    }
-
+    if (notes) order.deliveryNotes = notes;
     await this.orderRepository.save(order);
-
-    this.trackingGateway.emitStatusUpdate(orderId, { status });
-
+    this.emitStatus(orderId, order);
     if (order.deliveryLatitude && order.deliveryLongitude) {
-      this.trackingGateway.emitLocationUpdate(orderId, {
-        latitude: Number(order.deliveryLatitude),
-        longitude: Number(order.deliveryLongitude),
-        updatedAt: new Date().toISOString(),
-        staffName: order.deliveryStaffName ?? undefined,
-      });
+      this.trackingGateway.emitLocationUpdate(orderId, { latitude: Number(order.deliveryLatitude), longitude: Number(order.deliveryLongitude), updatedAt: new Date().toISOString(), staffName: order.deliveryStaffName ?? undefined });
     }
-
-    // WhatsApp status update to customer
-    const fullOrder = await this.orderRepository.findOne({
-      where: { id: orderId },
-      relations: ['customer'],
-    });
+    let fullOrder: Order | null = order;
+    try { fullOrder = await this.orderRepository.findOne({ where: { id: orderId }, relations: ['customer'] }); } catch { this.logger.warn('Could not reload order for notifications'); }
     if (fullOrder?.customer?.phone) {
-      this.notificationsService.sendOrderStatusWhatsApp(
-        fullOrder.customer.phone,
-        fullOrder.customer.name,
-        order.orderNumber,
-        status,
-      ).catch((e) => this.logger.error('WhatsApp status update failed: ' + e.message));
+      this.notify('WhatsApp status update failed', () => this.notificationsService.sendOrderStatusWhatsApp(fullOrder.customer.phone, fullOrder.customer.name, order.orderNumber, status));
+      if (status === OrderStatus.OUT_FOR_DELIVERY) this.notify('Delivery Code SMS failed', () => this.notificationsService.sendDeliveryOtp(fullOrder.customer.phone, order.deliveryOtp));
     }
-
     delete order.deliveryOtp;
-    return order;
+    return this.formatOrderResponse(order);
+  }
+
+  private async cancelBySeller(order: Order, notes?: string) {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const locked = await this.lockedOrder(queryRunner.manager, { id: order.id }, ['items', 'customer']);
+      if (!locked) throw new NotFoundException('Order not found');
+      if (locked.status !== OrderStatus.CANCELLED) {
+        if (!this.stateMachine.canTransition(locked.status, OrderStatus.CANCELLED)) throw new BadRequestException('This order can no longer be cancelled.');
+        locked.status = OrderStatus.CANCELLED;
+        locked.cancelledAt = new Date();
+        locked.cancellationReason = notes || 'Seller cancelled';
+        locked.deliveryOtp = null;
+        await this.restoreStockOnce(queryRunner.manager, locked);
+        await queryRunner.manager.save(locked);
+      }
+      await queryRunner.commitTransaction();
+      this.emitStatus(order.id, locked);
+      if (locked.customer?.phone) this.notify('WhatsApp status update failed', () => this.notificationsService.sendOrderStatusWhatsApp(locked.customer.phone, locked.customer.name, locked.orderNumber, locked.status));
+      delete locked.deliveryOtp;
+      return this.formatOrderResponse(locked);
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
   }
 
   async updateDeliveryLocation(
@@ -625,9 +787,13 @@ export class OrdersService {
     const status = dto.status;
     if (status === OrderStatus.DELIVERED) {
       throw new BadRequestException(
-        'Delivered status can only be set via customer OTP verification.',
+        'Delivered status can only be set via Delivery Code verification.',
       );
     }
+    if (this.isWaiting(order) && [OrderStatus.CONFIRMED, OrderStatus.REJECTED].includes(status)) {
+      throw new BadRequestException('Only the seller can accept or reject a waiting order.');
+    }
+    if (status === OrderStatus.CANCELLED && order.status !== OrderStatus.CANCELLED) return this.cancelBySeller(order, dto.notes);
 
     if (!this.stateMachine.canTransition(order.status, status)) {
       throw new BadRequestException(`Cannot transition from ${order.status} to ${status}`);
@@ -643,7 +809,9 @@ export class OrdersService {
     if (dto.notes) {
       order.deliveryNotes = dto.notes;
     }
-    return this.orderRepository.save(order);
+    const saved = await this.orderRepository.save(order);
+    delete saved.deliveryOtp;
+    return saved;
   }
 
   async getAllOrders(
@@ -668,7 +836,11 @@ export class OrdersService {
       .leftJoinAndSelect('order.items', 'items');
 
     if (filters.status) {
-      qb.andWhere('order.status = :status', { status: filters.status });
+      if (filters.status === OrderStatus.WAITING_FOR_SELLER) {
+        qb.andWhere('order.status IN (:...statuses)', { statuses: WAITING_STATUSES });
+      } else {
+        qb.andWhere('order.status = :status', { status: filters.status });
+      }
     }
     if (filters.shopId) {
       qb.andWhere('order.shopId = :shopId', { shopId: filters.shopId });
@@ -713,7 +885,7 @@ export class OrdersService {
     });
 
     return {
-      data: orders,
+      data: orders.map((order) => this.formatOrderResponse(order)),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 0 },
     };
   }
@@ -730,7 +902,9 @@ export class OrdersService {
 
     return {
       orderNumber: order.orderNumber,
-      status: order.status,
+      status: order.status === OrderStatus.PENDING_OTP ? OrderStatus.WAITING_FOR_SELLER : order.status,
+      sellerReasonCode: order.sellerReasonCode ?? null,
+      sellerResponseDeadline: order.sellerResponseDeadline ?? null,
       createdAt: order.createdAt,
       estimatedDelivery: order.status === OrderStatus.OUT_FOR_DELIVERY ? 'Today' : 'Processing',
       shop: {
@@ -741,14 +915,8 @@ export class OrdersService {
   }
 
   async confirmPaidOrder(internalOrderId: string, razorpayPaymentId: string) {
-    const order = await this.orderRepository.findOne({
-      where: { id: internalOrderId },
-      relations: ['items', 'shop'],
-    });
-    if (!order) {
-      throw new NotFoundException('Order not found');
-    }
-
+    const order = await this.orderRepository.findOne({ where: { id: internalOrderId }, relations: ['items', 'shop'] });
+    if (!order) throw new NotFoundException('Order not found');
     if (order.paymentStatus === PaymentStatus.PAID) {
       delete order.deliveryOtp;
       delete order.customer?.password;
@@ -758,37 +926,58 @@ export class OrdersService {
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
-
     try {
-      for (const item of order.items) {
-        await queryRunner.manager.decrement(
-          Product,
-          { id: item.productId },
-          'stock',
-          item.quantity,
-        );
-        await queryRunner.manager.increment(
-          Product,
-          { id: item.productId },
-          'orderCount',
-          item.quantity,
-        );
+      const locked = await this.lockedOrder(queryRunner.manager, { id: internalOrderId }, ['items', 'shop', 'customer']);
+      if (!locked) throw new NotFoundException('Order not found');
+      if (locked.paymentStatus === PaymentStatus.PAID) {
+        await queryRunner.commitTransaction();
+        delete locked.deliveryOtp;
+        if (locked.customer) delete locked.customer.password;
+        return locked;
       }
+      if (locked.status === OrderStatus.REJECTED || locked.status === OrderStatus.CANCELLED) throw new BadRequestException('This order is no longer available for payment.');
+      if (locked.status === OrderStatus.PENDING_OTP && !locked.stockReservedAt) {
+        await this.reserveLegacyStock(queryRunner.manager, locked);
+      }
+      if (locked.paymentMethod === PaymentMethod.RAZORPAY) {
+        for (const item of locked.items ?? []) await queryRunner.manager.increment(Product, { id: item.productId }, 'orderCount', item.quantity);
+        await queryRunner.manager.increment(Shop, { id: locked.shopId }, 'totalOrders', 1);
+      }
+      locked.paymentStatus = PaymentStatus.PAID;
+      locked.razorpayPaymentId = razorpayPaymentId;
+      // Payment never accepts an order on behalf of the seller.
+      await queryRunner.manager.save(locked);
+      await queryRunner.commitTransaction();
+      this.notify('Cart clear failed', () => this.cartService.clearCart(locked.customerId));
+      delete locked.deliveryOtp;
+      if (locked.customer) delete locked.customer.password;
+      return locked;
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
 
-      await queryRunner.manager.increment(Shop, { id: order.shopId }, 'totalOrders', 1);
-
-      order.paymentStatus = PaymentStatus.PAID;
-      order.status = OrderStatus.CONFIRMED;
-      order.confirmedAt = new Date();
-      order.razorpayPaymentId = razorpayPaymentId;
-
+  async cancelAbandonedPayment(orderId: string) {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const order = await this.lockedOrder(queryRunner.manager, { id: orderId }, ['items']);
+      if (!order || order.status !== OrderStatus.CONFIRMED || order.paymentMethod !== PaymentMethod.RAZORPAY || order.paymentStatus !== PaymentStatus.PENDING) {
+        await queryRunner.commitTransaction();
+        return null;
+      }
+      order.status = OrderStatus.CANCELLED;
+      order.paymentStatus = PaymentStatus.FAILED;
+      order.cancelledAt = new Date();
+      order.cancellationReason = 'Payment abandoned — auto-expired after 30 minutes';
+      await this.restoreStockOnce(queryRunner.manager, order);
       await queryRunner.manager.save(order);
       await queryRunner.commitTransaction();
-
-      await this.cartService.clearCart(order.customerId);
-
-      delete order.deliveryOtp;
-      delete order.customer?.password;
+      this.emitStatus(orderId, order);
       return order;
     } catch (error) {
       await queryRunner.rollbackTransaction();

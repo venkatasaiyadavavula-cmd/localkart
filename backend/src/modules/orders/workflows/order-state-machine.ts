@@ -6,8 +6,13 @@ export class OrderStateMachine {
   private readonly transitions: Map<OrderStatus, OrderStatus[]> = new Map([
     [
       OrderStatus.PENDING_OTP,
-      [OrderStatus.CANCELLED],
+      [OrderStatus.CONFIRMED, OrderStatus.REJECTED, OrderStatus.CANCELLED],
     ],
+    [
+      OrderStatus.WAITING_FOR_SELLER,
+      [OrderStatus.CONFIRMED, OrderStatus.REJECTED, OrderStatus.CANCELLED],
+    ],
+    [OrderStatus.REJECTED, []],
     [
       OrderStatus.CONFIRMED,
       [OrderStatus.PROCESSING, OrderStatus.CANCELLED],

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
+import { SELLER_RESPONSE_MINUTES } from '../../core/constants/order-seller-response';
  
 @Injectable()
 export class WhatsappService {
@@ -8,16 +9,17 @@ export class WhatsappService {
   private readonly phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
  
   private get enabled() {
-    return !!(this.token && this.phoneId);
+    return process.env.WHATSAPP_ENABLED === 'true' && !!(this.token && this.phoneId);
   }
  
   private async send(to: string, message: string): Promise<boolean> {
-    const phone = to.startsWith('+') ? to.replace('+', '') : `91${to}`;
- 
+    if (process.env.WHATSAPP_ENABLED !== 'true') return false;
     if (!this.enabled) {
-      this.logger.log(`[MOCK WA] → ${phone}\n${message}`);
-      return true;
+      this.logger.warn('WhatsApp is enabled but provider credentials are missing');
+      return false;
     }
+    if (!to) return false;
+    const phone = to.startsWith('+') ? to.replace('+', '') : `91${to}`;
  
     try {
       await axios.post(
@@ -35,82 +37,51 @@ export class WhatsappService {
           },
         },
       );
-      this.logger.log(`✅ WhatsApp sent to ${phone}`);
       return true;
-    } catch (err) {
-      this.logger.error(`❌ WhatsApp failed to ${phone}: ${err.message}`);
+    } catch {
+      this.logger.warn('WhatsApp send failed');
       return false;
     }
   }
  
-  // ─── Order placed — customer scam warning (3 languages) ──────
+  // ─── Order placed — customer ────────────────────────────────
   async sendOrderPlacedWithScamWarning(
     customerPhone: string,
-    customerName:  string,
-    orderNumber:   string,
-    shopName:      string,
-    totalAmount:   number,
+    customerName: string,
+    orderNumber: string,
+    shopName: string,
+    totalAmount: number,
     paymentMethod: 'cod' | 'razorpay',
   ): Promise<boolean> {
-    const isCod = paymentMethod === 'cod';
- 
     const msg = [
-      `🛒 *LocalKart — Order Confirmed!*`,
+      'LocalKart — Order placed',
       `Hello ${customerName},`,
-      ``,
-      `✅ Order *#${orderNumber}* placed at *${shopName}*`,
-      `💰 Amount: *₹${totalAmount}*`,
-      ``,
-      `━━━━━━━━━━━━━━━━━━━━`,
-      `⚠️ *IMPORTANT — Please Read*`,
-      `━━━━━━━━━━━━━━━━━━━━`,
-      ``,
-      `🇬🇧 *English:*`,
-      isCod
-        ? `Pay ONLY through the LocalKart app. Do NOT give cash directly to the delivery person before verifying your order. Always confirm your OTP before paying.`
-        : `Your payment is already done online. Do NOT pay again to the delivery person under any circumstances.`,
-      ``,
-      `🇮🇳 *हिंदी:*`,
-      isCod
-        ? `भुगतान केवल LocalKart ऐप के माध्यम से करें। OTP verify किए बिना डिलीवरी बॉय को सीधे नकद न दें।`
-        : `आपका भुगतान ऑनलाइन हो चुका है। किसी भी हालत में डिलीवरी पर्सन को दोबारा पैसे न दें।`,
-      ``,
-      `🇮🇳 *తెలుగు:*`,
-      isCod
-        ? `చెల్లింపు LocalKart యాప్ ద్వారా మాత్రమే చేయండి. OTP verify చేయకుండా డెలివరీ బాయ్‌కి నేరుగా నగదు ఇవ్వకండి.`
-        : `మీ చెల్లింపు ఆన్‌లైన్‌లో పూర్తయింది. ఏ కారణంతోనూ డెలివరీ పర్సన్‌కి మళ్ళీ డబ్బులు ఇవ్వకండి.`,
-      ``,
-      `━━━━━━━━━━━━━━━━━━━━`,
-      `📞 Fraud? Call 1800-XXX-XXXX`,
-      `🔗 Track order in the LocalKart app`,
+      `Order #${orderNumber} at ${shopName} is waiting for the seller to respond.`,
+      `Amount: ₹${totalAmount}.`,
+      paymentMethod === 'cod' ? 'No payment has been taken. Pay only when you receive your order.' : 'Payment is available after the seller accepts your order.',
+      'Track your order in LocalKart for live updates.',
     ].join('\n');
- 
     return this.send(customerPhone, msg);
   }
- 
+
   // ─── Order status update — customer ──────────────────────────
-  async sendOrderStatusUpdate(
-    customerPhone: string,
-    customerName:  string,
-    orderNumber:   string,
-    status:        string,
-  ): Promise<boolean> {
-    const STATUS_MSG: Record<string, string> = {
-      confirmed:          `✅ Your order #${orderNumber} has been *confirmed* by the shop!`,
-      processing:         `🔄 Your order #${orderNumber} is being *prepared*.`,
-      ready_for_pickup:   `📦 Your order #${orderNumber} is *ready* and will be picked up for delivery soon.`,
-      out_for_delivery:   `🚴 Your order #${orderNumber} is *out for delivery*! Be available to receive it.\n\n⚠️ *తెలుగు:* OTP లేకుండా డెలివరీ బాయ్‌కి డబ్బులు ఇవ్వకండి.\n⚠️ *हिंदी:* OTP के बिना पैसे न दें।`,
-      delivered:          `🎉 Your order #${orderNumber} has been *delivered*! Enjoy your purchase.`,
-      cancelled:          `❌ Your order #${orderNumber} has been *cancelled*. Refund (if any) in 3–5 days.`,
+  async sendOrderStatusUpdate(customerPhone: string, customerName: string, orderNumber: string, status: string): Promise<boolean> {
+    const messages: Record<string, string> = {
+      waiting_for_seller: `Your order #${orderNumber} is waiting for the seller to respond.`,
+      confirmed: `Seller accepted your order. It's on the way. Order #${orderNumber}.`,
+      rejected: `Seller rejected your order. No payment was taken. Open LocalKart for the reason. Order #${orderNumber}.`,
+      seller_no_response: `Seller did not respond in time. Order #${orderNumber} was cancelled.`,
+      processing: `Your order #${orderNumber} is being prepared.`,
+      ready_for_pickup: `Your order #${orderNumber} is ready for pickup.`,
+      out_for_delivery: `Your order #${orderNumber} is out for delivery. Your Delivery Code is in your order screen. share this code with the delivery person only when you receive your order.`,
+      delivered: `Your order #${orderNumber} has been delivered. Thank you for shopping with LocalKart.`,
+      cancelled: `Your order #${orderNumber} was cancelled.`,
     };
- 
-    const text = STATUS_MSG[status];
+    const text = messages[status];
     if (!text) return false;
- 
-    const msg = `🛒 *LocalKart Order Update*\n\nHello ${customerName},\n\n${text}`;
-    return this.send(customerPhone, msg);
+    return this.send(customerPhone, `LocalKart Order Update\n\nHello ${customerName},\n\n${text}`);
   }
- 
+
   // ─── Return / dispute resolution — customer ─────────────────
   async sendReturnStatusUpdate(
     customerPhone: string,
@@ -164,9 +135,9 @@ export class WhatsappService {
       `🛍️ Items: ${itemsSummary}`,
       `💰 Total: *₹${totalAmount}*`,
       ``,
-      `Reply *ACCEPT* or open LocalKart Seller app to manage this order.`,
+      `Open LocalKart Seller to accept or reject this order.`,
       ``,
-      `⏰ Please confirm within 15 minutes.`,
+      `⏰ Please respond within ${SELLER_RESPONSE_MINUTES} minutes.`,
     ].join('\n');
  
     return this.send(sellerPhone, msg);
@@ -241,8 +212,6 @@ export class WhatsappService {
       `Your OTP is: *${otp}*`,
       `Valid for 5 minutes. Do NOT share with anyone.`,
       ``,
-      `🇮🇳 *తెలుగు:* మీ OTP: *${otp}* — ఎవరికీ చెప్పకండి.`,
-      `🇮🇳 *हिंदी:* आपका OTP: *${otp}* — किसी को न बताएं।`,
     ].join('\n');
     return this.send(phone, msg);
   }

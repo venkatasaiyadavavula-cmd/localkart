@@ -15,6 +15,7 @@ import { CartModule } from '../cart/cart.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { LocationModule } from '../location/location.module';
 import { CommissionRatesModule } from '../catalog/commission-rates.module';
+import { SellerResponseScheduler } from './seller-response.scheduler';
 
 @Module({
   imports: [
@@ -25,7 +26,7 @@ import { CommissionRatesModule } from '../catalog/commission-rates.module';
     CommissionRatesModule,
   ],
   controllers: [OrdersController],
-  providers: [OrdersService, TrackingGateway, OrderStateMachine],
+  providers: [OrdersService, TrackingGateway, OrderStateMachine, SellerResponseScheduler],
   exports: [OrdersService, TrackingGateway, OrderStateMachine],
 })
 export class OrdersModule {}

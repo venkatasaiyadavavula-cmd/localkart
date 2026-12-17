@@ -18,24 +18,6 @@ export const BUY_NOW_WELCOME_MESSAGES = {
     note: 'After the delivery person hands you the product, please check it carefully. Pay the amount to the delivery person only after verifying the product.',
     continue: 'Continue to Checkout',
   },
-  te: {
-    welcome: 'స్వాగతం!',
-    noteTitle: 'ముఖ్య గమనిక',
-    note: 'డెలివరీ బాయ్ ప్రోడక్ట్ ఇచ్చిన తర్వాత దయచేసి ప్రోడక్ట్ ని బాగా చెక్ చేసుకోండి. ప్రోడక్ట్ సరిగ్గా ఉందని నిర్ధారించుకున్న తర్వాత మాత్రమే డెలివరీ బాయ్ కి అమౌంట్ ఇవ్వండి.',
-    continue: 'చెక్అవుట్ కు కొనసాగండి',
-  },
-  hi: {
-    welcome: 'स्वागत है!',
-    noteTitle: 'महत्वपूर्ण सूचना',
-    note: 'डिलीवरी बॉय द्वारा प्रोडक्ट देने के बाद कृपया प्रोडक्ट को अच्छी तरह जांच लें। प्रोडक्ट सही होने की पुष्टि के बाद ही डिलीवरी बॉय को राशि दें।',
-    continue: 'चेकआउट पर जाएँ',
-  },
-} as const;
-
-const LANG_LABELS = {
-  en: 'English',
-  te: 'తెలుగు',
-  hi: 'हिंदी',
 } as const;
 
 interface BuyNowWelcomeDialogProps {
@@ -74,22 +56,7 @@ export function BuyNowWelcomeDialog({
             </p>
           </div>
 
-          {(['en', 'te', 'hi'] as const).map((lang) => (
-            <div
-              key={lang}
-              className="rounded-xl border border-gray-100 bg-gray-50/80 p-3.5"
-            >
-              <div className="flex items-center gap-2 mb-1.5">
-                <Truck className="h-3.5 w-3.5 text-primary" />
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-primary">
-                  {LANG_LABELS[lang]} · {BUY_NOW_WELCOME_MESSAGES[lang].noteTitle}
-                </span>
-              </div>
-              <p className="text-sm leading-relaxed text-gray-700">
-                {BUY_NOW_WELCOME_MESSAGES[lang].note}
-              </p>
-            </div>
-          ))}
+          <div className="rounded-xl border border-gray-100 bg-gray-50/80 p-3.5"><div className="flex items-center gap-2 mb-1.5"><Truck className="h-3.5 w-3.5 text-primary" /><span className="text-[10px] font-extrabold uppercase tracking-wider text-primary">{BUY_NOW_WELCOME_MESSAGES.en.noteTitle}</span></div><p className="text-sm leading-relaxed text-gray-700">{BUY_NOW_WELCOME_MESSAGES.en.note}</p></div>
         </div>
 
         <DialogFooter className="sm:justify-center">

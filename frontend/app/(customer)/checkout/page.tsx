@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
@@ -39,6 +39,7 @@ import { ordersApi } from '@/lib/api/orders';
 import { addressesApi } from '@/lib/api/addresses';
 import { LocationPicker } from '@/components/map/location-picker';
 import { toShippingAddressPayload } from '@/lib/shipping-address';
+import { getApiErrorMessage } from '@/lib/api/errors';
 
 type AddressFormData = ShippingAddressFormValues;
 
@@ -55,6 +56,7 @@ export default function CheckoutPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+  const placed = useRef(false);
   const [deliveryNotes, setDeliveryNotes] = useState('');
 
   // Load saved addresses
@@ -95,7 +97,7 @@ export default function CheckoutPage() {
   });
 
   useEffect(() => {
-    if (items.length === 0) {
+    if (items.length === 0 && !placed.current) {
       toast.error('Your cart is empty');
       router.push('/cart');
     }
@@ -136,11 +138,12 @@ export default function CheckoutPage() {
         deliveryNotes,
       });
 
-      await clearCart();
-      toast.success('Order placed successfully!');
+      placed.current = true;
       router.push(`/orders/track?id=${order.id}`);
+      try { await clearCart(); } catch { /* backend already clears the cart; do not break checkout */ }
+      toast.success('Order placed. Waiting for the seller to respond.');
     } catch (error: any) {
-      toast.error(error.message || 'Failed to place order');
+      toast.error(getApiErrorMessage(error, 'Failed to place order'));
     } finally {
       setIsSubmitting(false);
     }

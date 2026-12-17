@@ -4,7 +4,7 @@ import { SellerService } from './seller.service';
 import { Shop, ShopStatus } from '../../core/entities/shop.entity';
 import { User } from '../../core/entities/user.entity';
 import { Product } from '../../core/entities/product.entity';
-import { Order } from '../../core/entities/order.entity';
+import { Order, OrderStatus } from '../../core/entities/order.entity';
 
 describe('SellerService shop location', () => {
   let service: SellerService;
@@ -24,6 +24,9 @@ describe('SellerService shop location', () => {
     createQueryBuilder: jest.fn(() => queryBuilder),
   };
 
+  const orderRepository = { count: jest.fn(), find: jest.fn(), createQueryBuilder: jest.fn() };
+  const productRepository = { count: jest.fn(), find: jest.fn() };
+
   const userRepository = {
     findOne: jest.fn(),
     save: jest.fn(),
@@ -35,8 +38,8 @@ describe('SellerService shop location', () => {
         SellerService,
         { provide: getRepositoryToken(Shop), useValue: shopRepository },
         { provide: getRepositoryToken(User), useValue: userRepository },
-        { provide: getRepositoryToken(Product), useValue: {} },
-        { provide: getRepositoryToken(Order), useValue: {} },
+        { provide: getRepositoryToken(Product), useValue: productRepository },
+        { provide: getRepositoryToken(Order), useValue: orderRepository },
       ],
     }).compile();
 
@@ -54,6 +57,20 @@ describe('SellerService shop location', () => {
     latitude: 14.4673,
     longitude: 78.8242,
   };
+
+  it('normalizes legacy recent waiting orders and exposes their deadline', async () => {
+    shopRepository.findOne.mockResolvedValue({ id: 'shop-1', name: 'Test Shop', owner: { id: 'owner-1', password: 'hidden' } });
+    productRepository.count.mockResolvedValue(0);
+    productRepository.find.mockResolvedValue([]);
+    orderRepository.count.mockResolvedValueOnce(1).mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    const builder = { innerJoin: jest.fn().mockReturnThis(), select: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), getRawOne: jest.fn().mockResolvedValue({ total: 0 }) };
+    orderRepository.createQueryBuilder.mockReturnValue(builder);
+    orderRepository.find.mockResolvedValue([{ id: 'order-1', orderNumber: 'LK123', status: OrderStatus.PENDING_OTP, sellerResponseDeadline: new Date(), deliveryOtp: '654321', customer: { name: 'Customer' } }]);
+    const stats = await service.getDashboardStats('owner-1');
+    expect(stats.waitingOrders).toBe(1);
+    expect(stats.recentOrders[0]).toMatchObject({ status: OrderStatus.WAITING_FOR_SELLER, sellerResponseDeadline: expect.any(Date) });
+    expect(stats.recentOrders[0]).not.toHaveProperty('deliveryOtp');
+  });
 
   it('createShop sets location via query builder, not repository.create()', async () => {
     shopRepository.findOne

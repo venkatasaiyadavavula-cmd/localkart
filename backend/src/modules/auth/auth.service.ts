@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   UnauthorizedException,
+  ServiceUnavailableException,
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -129,20 +130,19 @@ export class AuthService {
     // Generate 6-digit OTP
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-    if (process.env.NODE_ENV !== 'production') {
-      this.logger.debug(`OTP generated for ${normalizedPhone}`);
-    }
-
     // Save OTP to DB
     await this.userRepository.query(
       `UPDATE users SET "lastOtp" = $1, "lastOtpSentAt" = $2 WHERE phone = $3`,
       [otp, new Date(), normalizedPhone],
     );
 
-    // Send via WhatsApp (falls back to console log if token not set)
-    await this.whatsappService.sendOtpMessage(normalizedPhone, otp).catch((e) =>
-      this.logger.error('WhatsApp OTP failed: ' + e.message),
-    );
+    try {
+      const sent = await this.whatsappService.sendOtpMessage(normalizedPhone, otp);
+      if (!sent) throw new Error('provider unavailable');
+    } catch {
+      this.logger.warn('WhatsApp verification code could not be sent');
+      throw new ServiceUnavailableException('Could not send the verification code. Please try again.');
+    }
 
     return { message: 'OTP sent successfully' };
   }

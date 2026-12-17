@@ -218,16 +218,15 @@ describe('OrdersService.verifyDeliveryOtp', () => {
     orderRepository.save.mockImplementation(async (o) => o);
   });
 
-  it('lets seller confirm pending_otp for their shop order', async () => {
-    const result = await service.verifyDeliveryOtp(
+  it('does not let seller confirm pending_otp via a Delivery Code', async () => {
+    const result = service.verifyDeliveryOtp(
       ORDER_ID,
       '654321',
       { id: SELLER_ID, role: UserRole.SELLER },
     );
 
-    expect(result.order.status).toBe(OrderStatus.CONFIRMED);
-    expect(result.order.deliveryOtp).toBeNull();
-    expect(orderRepository.save).toHaveBeenCalled();
+    await expect(result).rejects.toThrow(/only when the order is out for delivery/i);
+    expect(orderRepository.save).not.toHaveBeenCalled();
   });
 
   it('treats seller as customer buyer when verifying OTP on their own purchase', async () => {
@@ -250,15 +249,15 @@ describe('OrdersService.verifyDeliveryOtp', () => {
     expect(result.order.deliveryOtp).toBeNull();
   });
 
-  it('lets staff with orders:write confirm OTP for same-shop order', async () => {
-    const result = await service.verifyDeliveryOtp(
+  it('does not let staff confirm waiting orders via a Delivery Code', async () => {
+    const result = service.verifyDeliveryOtp(
       ORDER_ID,
       '654321',
       { id: 'staff-1', role: 'staff', shopId: SHOP_ID },
     );
 
-    expect(result.order.status).toBe(OrderStatus.CONFIRMED);
-    expect(result.order.deliveryOtp).toBeNull();
+    await expect(result).rejects.toThrow(/only when the order is out for delivery/i);
+    expect(orderRepository.save).not.toHaveBeenCalled();
   });
 
   it('rejects staff OTP verification for another shop order', async () => {
@@ -377,7 +376,7 @@ describe('OrdersService.updateOrderStatusBySeller', () => {
     );
 
     await expect(promise).rejects.toThrow(BadRequestException);
-    await expect(promise).rejects.toThrow(/OTP verification/i);
+    await expect(promise).rejects.toThrow(/Delivery Code verification/i);
     expect(orderRepository.save).not.toHaveBeenCalled();
   });
 });
@@ -433,7 +432,7 @@ describe('OrdersService.adminUpdateOrderStatus', () => {
     const promise = service.adminUpdateOrderStatus(ORDER_ID, { status: OrderStatus.DELIVERED });
 
     await expect(promise).rejects.toThrow(BadRequestException);
-    await expect(promise).rejects.toThrow(/OTP verification/i);
+    await expect(promise).rejects.toThrow(/Delivery Code verification/i);
     expect(orderRepository.save).not.toHaveBeenCalled();
   });
 });
@@ -449,7 +448,7 @@ describe('OrdersService.cancelOrder', () => {
     commitTransaction: jest.fn(),
     rollbackTransaction: jest.fn(),
     release: jest.fn(),
-    manager: { increment: jest.fn(), save: jest.fn() },
+    manager: { increment: jest.fn(), save: jest.fn(), getRepository: jest.fn(() => ({ findOne: jest.fn(async () => mockOrder({ status: OrderStatus.CONFIRMED, deliveryOtp: '999888', items: [] })) })) },
   };
   const dataSource = { createQueryRunner: jest.fn(() => queryRunner) };
 
@@ -514,6 +513,7 @@ describe('OrdersService.confirmPaidOrder', () => {
       decrement: jest.fn(),
       increment: jest.fn(),
       save: jest.fn(),
+      getRepository: jest.fn(() => ({ findOne: jest.fn(async () => mockOrder({ paymentStatus: PaymentStatus.PENDING, deliveryOtp: '333444', customer: { password: 'hash' } as User, items: [] })) })),
     },
   };
   const dataSource = { createQueryRunner: jest.fn(() => queryRunner) };

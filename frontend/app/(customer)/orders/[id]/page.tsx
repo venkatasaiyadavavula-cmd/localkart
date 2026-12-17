@@ -25,7 +25,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   Dialog,
   DialogContent,
@@ -43,6 +42,7 @@ import { canTrackLive } from '@/lib/order-tracking';
 import { OrderStatus, statusColors, statusLabels } from '@/types/order';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
+import { CustomerOrderStatus, DeliveryCode } from '@/components/orders/customer-order-status';
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -79,17 +79,17 @@ export default function OrderDetailPage() {
     setIsVerifying(true);
     try {
       await ordersApi.verifyDeliveryOtp(orderId, otp);
-      toast.success('Order confirmed successfully');
+      toast.success('Delivery confirmed successfully');
       setShowOtpDialog(false);
       refetch();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || error.message || 'Invalid OTP');
+      toast.error(error.response?.data?.message || error.message || 'Invalid Delivery Code');
     } finally {
       setIsVerifying(false);
     }
   };
 
-  const canCancel = order && ['pending_otp', 'confirmed', 'processing'].includes(order.status);
+  const canCancel = order && ['pending_otp', 'waiting_for_seller', 'confirmed', 'processing'].includes(order.status);
   const canReturn = order && order.status === 'delivered' && !order.returnRequest;
 
   if (isLoading) {
@@ -153,6 +153,7 @@ export default function OrderDetailPage() {
           <Card>
             <CardContent className="p-6">
               <h2 className="font-heading text-lg font-semibold">Order Progress</h2>
+              <div className="mt-3"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} /></div>
               <div className="mt-6">
                 <OrderProgress status={order.status} />
               </div>
@@ -275,19 +276,8 @@ export default function OrderDetailPage() {
           {/* Actions */}
           <Card>
             <CardContent className="p-6">
-              {order.status === 'pending_otp' && (
-                <Alert className="mb-4">
-                  <AlertDescription>
-                    Confirm your order by entering the OTP sent to your phone.
-                  </AlertDescription>
-                </Alert>
-              )}
               <div className="space-y-2">
-                {order.status === 'pending_otp' && (
-                  <Button className="w-full" onClick={() => setShowOtpDialog(true)}>
-                    Verify OTP to Confirm
-                  </Button>
-                )}
+                {order.status === 'out_for_delivery' && <DeliveryCode code={order.deliveryOtp} />}
                 {canCancel && (
                   <Button variant="outline" className="w-full" onClick={() => setShowCancelDialog(true)}>
                     Cancel Order
@@ -301,7 +291,7 @@ export default function OrderDetailPage() {
                     </Link>
                   </Button>
                 )}
-                {canTrackLive(order.status) && order.status !== 'pending_otp' && (
+                {canTrackLive(order.status) && (
                   <Button className="w-full" asChild>
                     <Link href={`/orders/track?id=${order.id}`}>
                       <Truck className="mr-2 h-4 w-4" />
@@ -346,10 +336,10 @@ export default function OrderDetailPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {order.status === 'pending_otp' ? 'Confirm Order' : 'Confirm Delivery'}
+              Confirm delivery with Delivery Code
             </DialogTitle>
             <DialogDescription>
-              Enter the 6-digit OTP sent to your registered phone number.
+              Enter the 6-digit Delivery Code shown in your order screen.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-center py-4">
@@ -370,7 +360,7 @@ export default function OrderDetailPage() {
             </Button>
             <Button onClick={handleVerifyOtp} disabled={otp.length !== 6 || isVerifying}>
               {isVerifying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Verify OTP
+              Verify Delivery Code
             </Button>
           </DialogFooter>
         </DialogContent>

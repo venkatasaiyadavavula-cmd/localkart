@@ -27,6 +27,8 @@ export interface SellerDashboardStats {
   productsSold: number;
   activeProducts: number;
   pendingOrders: number;
+  waitingOrders?: number;
+  confirmedOrders?: number;
   lowStockProducts: number;
   revenueChange?: number;
   ordersChange?: number;

@@ -19,9 +19,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { OrderStatus } from '@/types/order';
 import { canTrackLive } from '@/lib/order-tracking';
+import { CustomerOrderStatus, DeliveryCode } from '@/components/orders/customer-order-status';
 
 const statusColors: Record<string, string> = {
   pending_otp: 'bg-yellow-100 text-yellow-800',
+  waiting_for_seller: 'bg-yellow-100 text-yellow-800',
+  rejected: 'bg-red-100 text-red-800',
   confirmed: 'bg-blue-100 text-blue-800',
   processing: 'bg-purple-100 text-purple-800',
   out_for_delivery: 'bg-orange-100 text-orange-800',
@@ -30,7 +33,9 @@ const statusColors: Record<string, string> = {
 };
 
 const statusLabels: Record<string, string> = {
-  pending_otp: 'Pending OTP',
+  pending_otp: 'Waiting for seller',
+  waiting_for_seller: 'Waiting for seller',
+  rejected: 'Rejected',
   confirmed: 'Confirmed',
   processing: 'Processing',
   ready_for_pickup: 'Ready for Pickup',
@@ -44,18 +49,18 @@ const statusLabels: Record<string, string> = {
 export default function OrdersPage() {
   const searchParams = useSearchParams();
   const isLiveView = searchParams.get('live') === '1';
-  const [activeTab, setActiveTab] = useState(isLiveView ? 'confirmed' : 'all');
+  const [activeTab, setActiveTab] = useState(isLiveView ? 'active' : 'all');
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    if (isLiveView) setActiveTab('confirmed');
+    if (isLiveView) setActiveTab('active');
   }, [isLiveView]);
 
   const { data, isLoading, isError, refetch } = useOrders({
-    status: activeTab !== 'all' && activeTab !== 'active' ? activeTab : undefined,
+    status: activeTab !== 'all' && activeTab !== 'active' && activeTab !== 'cancelled' ? activeTab : undefined,
   });
 
-  const ACTIVE_STATUSES = ['pending_otp', 'confirmed', 'processing', 'ready_for_pickup', 'out_for_delivery'];
+  const ACTIVE_STATUSES = ['pending_otp', 'waiting_for_seller', 'confirmed', 'processing', 'ready_for_pickup', 'out_for_delivery'];
 
   const filteredOrders = data?.filter(
     (order: { orderNumber: string; shop?: { name: string }; status: string }) => {
@@ -64,6 +69,7 @@ export default function OrdersPage() {
         (order.shop?.name?.toLowerCase().includes(searchQuery.toLowerCase()) ?? false);
       if (!matchesSearch) return false;
       if (activeTab === 'active') return ACTIVE_STATUSES.includes(order.status);
+      if (activeTab === 'cancelled') return ['cancelled', 'rejected'].includes(order.status);
       return true;
     },
   );
@@ -146,6 +152,7 @@ export default function OrdersPage() {
             >
               <Card className="overflow-hidden transition-shadow hover:shadow-soft">
                 <CardContent className="p-0">
+                  <div className="space-y-2 px-4 pt-2"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} />{order.status === 'out_for_delivery' && <DeliveryCode code={order.deliveryOtp} />}</div>
                   <Link href={`/orders/${order.id}`}>
                     <div className="border-b bg-muted/30 px-4 py-3">
                       <div className="flex items-center justify-between">
@@ -208,7 +215,7 @@ export default function OrdersPage() {
                     </div>
                   </Link>
 
-                  {canTrackLive(order.status) && order.status !== 'pending_otp' && (
+                  {canTrackLive(order.status) && (
                     <div className="border-t px-4 py-3">
                       <Link
                         href={`/orders/track?id=${order.id}`}

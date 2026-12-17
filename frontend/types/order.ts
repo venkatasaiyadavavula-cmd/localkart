@@ -1,5 +1,7 @@
 export type OrderStatus =
   | 'pending_otp'
+  | 'waiting_for_seller'
+  | 'rejected'
   | 'confirmed'
   | 'processing'
   | 'ready_for_pickup'
@@ -34,6 +36,8 @@ export interface Order {
   deliveryOtp?: string;
   deliveryNotes?: string;
   cancellationReason?: string;
+  sellerReasonCode?: string | null;
+  sellerResponseDeadline?: string | null;
   confirmedAt?: string;
   deliveredAt?: string;
   cancelledAt?: string;
@@ -121,6 +125,8 @@ import { Shop } from './product';
 // Status colors and labels for UI
 export const statusColors: Record<OrderStatus, string> = {
   pending_otp: 'bg-yellow-100 text-yellow-800',
+  waiting_for_seller: 'bg-yellow-100 text-yellow-800',
+  rejected: 'bg-red-100 text-red-800',
   confirmed: 'bg-blue-100 text-blue-800',
   processing: 'bg-purple-100 text-purple-800',
   ready_for_pickup: 'bg-indigo-100 text-indigo-800',
@@ -132,7 +138,9 @@ export const statusColors: Record<OrderStatus, string> = {
 };
 
 export const statusLabels: Record<OrderStatus, string> = {
-  pending_otp: 'Pending OTP',
+  pending_otp: 'Waiting for seller',
+  waiting_for_seller: 'Waiting for seller',
+  rejected: 'Rejected',
   confirmed: 'Confirmed',
   processing: 'Processing',
   ready_for_pickup: 'Ready for Pickup',

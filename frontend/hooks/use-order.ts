@@ -5,5 +5,6 @@ export function useOrder(orderId: string) {
   return useApiQuery<Order>(['order', orderId], `/orders/${orderId}`, {
     enabled: !!orderId,
     notFoundAsNull: true,
+    refetchInterval: 15000,
   });
 }

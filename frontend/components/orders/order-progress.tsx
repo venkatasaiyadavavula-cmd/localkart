@@ -15,14 +15,14 @@ interface OrderProgressProps {
 
 export function OrderProgress({ status, variant = 'vertical', liveHint }: OrderProgressProps) {
   const currentIdx = getTrackingStepIndex(status);
-  const isCancelled = status === 'cancelled';
+  const isCancelled = status === 'cancelled' || status === 'rejected';
 
   if (isCancelled) {
     return (
       <div className="flex items-center gap-3 rounded-2xl bg-red-50 px-4 py-3 text-red-700">
         <XCircle className="h-5 w-5 flex-shrink-0" />
         <div>
-          <p className="text-sm font-bold">Order Cancelled</p>
+          <p className="text-sm font-bold">{status === 'rejected' ? 'Order Rejected' : 'Order Cancelled'}</p>
           <p className="text-xs opacity-80">This order will not be delivered</p>
         </div>
       </div>

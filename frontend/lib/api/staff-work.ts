@@ -40,8 +40,8 @@ export const staffWorkApi = {
     return unwrapApiData(data);
   },
 
-  async updateOrderStatus(orderId: string, status: string) {
-    const { data } = await staffClient().put(`/staff/work/orders/${orderId}/status`, { status });
+  async updateOrderStatus(orderId: string, status: string, options: { reasonCode?: string; outOfStockProductIds?: string[] } = {}) {
+    const { data } = await staffClient().put(`/staff/work/orders/${orderId}/status`, { status, ...options });
     return unwrapApiData(data);
   },
 

@@ -5,7 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan } from 'typeorm';
+import { Repository, LessThan, IsNull } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
 import * as crypto from 'crypto';
 import razorpayInstance from '../../config/razorpay.config';
@@ -46,6 +46,12 @@ export class PaymentsService {
 
     if (order.paymentStatus === PaymentStatus.PAID) {
       throw new BadRequestException('Order is already paid');
+    }
+    if (order.status === OrderStatus.WAITING_FOR_SELLER || order.status === OrderStatus.PENDING_OTP) {
+      throw new BadRequestException('Payment is available after the seller accepts your order.');
+    }
+    if (order.status === OrderStatus.REJECTED || order.status === OrderStatus.CANCELLED) {
+      throw new BadRequestException('This order is no longer available for payment.');
     }
 
     const reusable = await this.getReusableRazorpayOrder(order);
@@ -130,6 +136,13 @@ export class PaymentsService {
       throw new NotFoundException('Order not found');
     }
 
+    if (order.status === OrderStatus.WAITING_FOR_SELLER || order.status === OrderStatus.PENDING_OTP) {
+      throw new BadRequestException('Payment is available after the seller accepts your order.');
+    }
+    if (order.status === OrderStatus.REJECTED || order.status === OrderStatus.CANCELLED) {
+      throw new BadRequestException('This order is no longer available for payment.');
+    }
+
     const body = razorpay_order_id + '|' + razorpay_payment_id;
     const expectedSignature = crypto
       .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!)
@@ -170,7 +183,7 @@ export class PaymentsService {
       throw new BadRequestException('This order is not set for COD');
     }
 
-    return { message: 'COD order confirmed. OTP sent to registered mobile.' };
+    return { message: 'Cash on Delivery selected. Waiting for the seller to respond.' };
   }
 
   // Webhook processing methods
@@ -257,18 +270,16 @@ export class PaymentsService {
     }
   }
 
-  /** Expire Razorpay orders stuck in pending_otp + payment pending after 30 minutes. */
+  /** Expire accepted Razorpay orders whose payment is still pending after 30 minutes. */
   @Cron('*/5 * * * *', { timeZone: 'Asia/Kolkata' })
   async expireAbandonedRazorpayOrders() {
     const cutoff = new Date(Date.now() - RAZORPAY_ORDER_TTL_MS);
 
     const staleOrders = await this.orderRepository.find({
-      where: {
-        paymentMethod: PaymentMethod.RAZORPAY,
-        status: OrderStatus.PENDING_OTP,
-        paymentStatus: PaymentStatus.PENDING,
-        createdAt: LessThan(cutoff),
-      },
+      where: [
+        { paymentMethod: PaymentMethod.RAZORPAY, status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PENDING, confirmedAt: LessThan(cutoff) },
+        { paymentMethod: PaymentMethod.RAZORPAY, status: OrderStatus.CONFIRMED, paymentStatus: PaymentStatus.PENDING, confirmedAt: IsNull(), createdAt: LessThan(cutoff) },
+      ],
     });
 
     if (staleOrders.length === 0) {
@@ -278,15 +289,8 @@ export class PaymentsService {
     this.logger.log(`Expiring ${staleOrders.length} abandoned Razorpay order(s)`);
 
     for (const order of staleOrders) {
-      await this.orderRepository.update(
-        { id: order.id },
-        {
-          status: OrderStatus.CANCELLED,
-          paymentStatus: PaymentStatus.FAILED,
-          cancellationReason: 'Payment abandoned — auto-expired after 30 minutes',
-          cancelledAt: new Date(),
-        },
-      );
+      const cancelled = await this.ordersService.cancelAbandonedPayment(order.id);
+      if (!cancelled) continue;
 
       if (order.razorpayOrderId) {
         await this.transactionRepository.update(

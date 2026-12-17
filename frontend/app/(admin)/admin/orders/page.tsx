@@ -58,7 +58,8 @@ import {
 } from '@/types/order';
 
 const ALL_STATUSES: OrderStatus[] = [
-  'pending_otp',
+  'waiting_for_seller',
+  'rejected',
   'confirmed',
   'processing',
   'ready_for_pickup',
@@ -389,11 +390,11 @@ export default function AdminOrdersPage() {
                   <strong>{statusLabels[statusTarget.order.status]}</strong> to{' '}
                   <strong>{statusLabels[statusTarget.status]}</strong>?
                   {statusTarget.status === 'out_for_delivery' && (
-                    <> A delivery OTP will be generated for the customer.</>
+                    <> A Delivery Code will be generated for the customer.</>
                   )}
                   {statusTarget.order.status === 'out_for_delivery' &&
                     statusTarget.status === 'return_requested' && (
-                      <> Delivered status still requires customer OTP verification.</>
+                      <> Delivered status still requires Delivery Code verification.</>
                     )}
                 </>
               )}

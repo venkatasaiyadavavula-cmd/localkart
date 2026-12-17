@@ -10,6 +10,7 @@ interface TrackingHeroProps {
   etaMinutes?: number | null;
   distanceKm?: number | null;
   connected?: boolean;
+  reason?: string | null;
 }
 
 export function TrackingHero({
@@ -18,9 +19,10 @@ export function TrackingHero({
   etaMinutes,
   distanceKm,
   connected,
+  reason,
 }: TrackingHeroProps) {
   const progress = getTrackingProgress(status);
-  const { title, subtitle } = getStatusHeadline(status);
+  const { title, subtitle } = getStatusHeadline(status, reason);
   const isDelivered = status === 'delivered';
   const showEta = status === 'out_for_delivery' && etaMinutes != null && distanceKm != null;
 
