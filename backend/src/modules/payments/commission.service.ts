@@ -1,19 +1,18 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, Between, IsNull, In, LessThan } from 'typeorm';
+import { Repository, DataSource, Between, IsNull, In, LessThan, Not } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
 import { CommissionBill, CommissionBillStatus } from '../../core/entities/commission-bill.entity';
 import { VideoUploadCharge } from '../../core/entities/video-upload-charge.entity';
 import { AdCampaignCharge } from '../../core/entities/ad-campaign-charge.entity';
-import { Order, OrderStatus } from '../../core/entities/order.entity';
-import { Shop } from '../../core/entities/shop.entity';
+import { Order, OrderStatus, PaymentStatus } from '../../core/entities/order.entity';
+import { Shop, ShopStatus } from '../../core/entities/shop.entity';
 import { WhatsappService } from '../notifications/whatsapp.service';
 import razorpayInstance from '../../config/razorpay.config';
 import {
   daysOverdueFromFridayDue,
   formatWeekLabel,
   getWeekEndingFriday,
-  getWeekOrderRange,
   getWeekStartSaturday,
   toIstDateString,
   parseDateOnly,
@@ -21,8 +20,13 @@ import {
 import { RAZORPAY_ORDER_TTL_MS } from './payments.config';
 import { razorpayReceipt } from './razorpay-receipt.util';
 import { commissionBillTotalDue } from './commission-bill-total.util';
-
-const FINE_PER_DAY = 25;
+import {
+  COMMISSION_TIME_ZONE, WEEKLY_BILL_CRON, DAILY_COMMISSION_MAINTENANCE_CRON,
+  FINE_PER_DAY,
+} from './commission.constants';
+import {
+  getBillingWindowForBillDate, getMostRecentFriday, getBillDateForDeliveredAt, addIstCalendarDays,
+} from './commission-week.util';
 
 @Injectable()
 export class CommissionService {
@@ -39,222 +43,169 @@ export class CommissionService {
     private readonly whatsappService: WhatsappService,
   ) {}
 
-  // ─── Friday 10 PM IST: generate weekly bill per shop ────────────
-  @Cron('0 22 * * 5', { timeZone: 'Asia/Kolkata' })
+  // Weekly bill: Friday 00:00 IST. This also catches up the latest missed Friday after restart.
+  @Cron(WEEKLY_BILL_CRON, { timeZone: COMMISSION_TIME_ZONE })
   async generateWeeklyBills() {
-    this.logger.log('⏰ Weekly commission bill generation started (Sat–Fri week)');
-
-    const weekEndingFriday = getWeekEndingFriday(new Date());
-    const shops = await this.shopRepo.find({ where: { status: 'approved' as any } });
-
+    const billDate = getMostRecentFriday(new Date());
+    const shops = await this.shopRepo.find({ where: { status: ShopStatus.APPROVED } });
     let created = 0;
     for (const shop of shops) {
-      const bill = await this.generateWeeklyBillForShop(shop.id, weekEndingFriday);
-      if (bill) created++;
+      try {
+        // If a process was down across Fridays, replay each unbilled delivery week in order.
+        const oldestUnbilled = await this.orderRepo.findOne({
+          where: { shopId: shop.id, status: OrderStatus.DELIVERED, billedInCommissionBillId: IsNull() },
+          order: { deliveredAt: 'ASC' },
+        });
+        const firstMissedBillDate = oldestUnbilled?.deliveredAt
+          ? getBillDateForDeliveredAt(oldestUnbilled.deliveredAt)
+          : billDate;
+        const replayStart = firstMissedBillDate <= billDate ? firstMissedBillDate : billDate;
+        for (let replayDate = replayStart; replayDate <= billDate; replayDate = addIstCalendarDays(replayDate, 7)) {
+          if (await this.generateWeeklyBillForShop(shop.id, replayDate)) created++;
+        }
+      } catch (error) {
+        this.logger.error(`Commission bill generation deferred for shop ${shop.id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
-
-    this.logger.log(`✅ Weekly bills: ${created} created for week ending ${weekEndingFriday} (${shops.length} shops checked)`);
+    this.logger.log(`Weekly commission catch-up checked ${shops.length} shops through bill date ${billDate}; ${created} created or updated.`);
+    return { billDate, shopsChecked: shops.length, created };
   }
 
-  /** @deprecated Use generateWeeklyBills — kept for admin trigger compatibility */
-  async generateDailyBills() {
-    return this.generateWeeklyBills();
-  }
+  /** @deprecated Kept for the existing admin trigger; computes a weekly bill only. */
+  async generateDailyBills() { return this.generateWeeklyBills(); }
 
-  // ─── Daily 10:05 PM IST: fines on overdue weekly bills ───────────
-  @Cron('5 22 * * *', { timeZone: 'Asia/Kolkata' })
+  // Daily catch-up makes deterministic fines and suspensions recover after a missed run/restart.
+  @Cron(DAILY_COMMISSION_MAINTENANCE_CRON, { timeZone: COMMISSION_TIME_ZONE })
   async applyDailyFines() {
-    this.logger.log('💰 Applying fines to overdue weekly bills');
-
     const unpaidBills = await this.billRepo.find({
       where: [{ status: CommissionBillStatus.PENDING }, { status: CommissionBillStatus.OVERDUE }],
-      relations: ['shop'],
     });
-
     for (const bill of unpaidBills) {
       const daysLate = daysOverdueFromFridayDue(bill.billDate);
-
-      if (daysLate > 0) {
-        bill.daysOverdue = daysLate;
-        bill.fineAmount = daysLate * FINE_PER_DAY;
-        bill.status = CommissionBillStatus.OVERDUE;
-        await this.billRepo.save(bill);
-      } else {
-        bill.daysOverdue = 0;
-        bill.fineAmount = 0;
-        if (bill.status === CommissionBillStatus.OVERDUE) {
-          bill.status = CommissionBillStatus.PENDING;
-        }
-        await this.billRepo.save(bill);
-      }
+      bill.daysOverdue = daysLate;
+      bill.fineAmount = daysLate * FINE_PER_DAY;
+      bill.status = daysLate > 0 ? CommissionBillStatus.OVERDUE : CommissionBillStatus.PENDING;
+      await this.billRepo.save(bill);
     }
   }
 
-  // ─── Daily 10:10 PM IST: reminders ─────────────────────────────
-  @Cron('10 22 * * *', { timeZone: 'Asia/Kolkata' })
+  /** No outbound reminders: seller warnings and admin follow-up are in-app only. */
   async sendReminders() {
-    const unpaid = await this.billRepo.find({
-      where: [
-        { status: CommissionBillStatus.PENDING },
-        { status: CommissionBillStatus.OVERDUE },
-      ],
-      relations: ['shop', 'shop.owner'],
-    });
-
-    for (const bill of unpaid) {
-      const total = commissionBillTotalDue(bill);
-      const weekLabel = bill.weekStartDate
-        ? formatWeekLabel(bill.weekStartDate, bill.billDate)
-        : bill.billDate;
-      this.logger.log(`Commission reminder due: ${bill.shop.name} | Week ${weekLabel} | ₹${total}`);
-
-      if (bill.shop?.contactPhone) {
-        this.whatsappService
-          .sendCommissionReminder(
-            bill.shop.contactPhone,
-            bill.shop.name,
-            weekLabel,
-            Number(bill.commissionAmount),
-            Number(bill.fineAmount),
-            bill.daysOverdue,
-          )
-          .catch((e) => this.logger.error('WA commission reminder failed: ' + e.message));
-      }
-    }
+    this.logger.log('Commission reminders are in-app only; no WhatsApp API is called.');
   }
 
   // ─── Core: one weekly bill for shop, week ending Friday ─────────
-  async generateWeeklyBillForShop(
-    shopId: string,
-    weekEndingFriday: string,
-  ): Promise<CommissionBill | null> {
-    const weekStartDate = getWeekStartSaturday(weekEndingFriday);
-    const { start, end } = getWeekOrderRange(weekEndingFriday);
+  async generateWeeklyBillForShop(shopId: string, billDate: string): Promise<CommissionBill | null> {
+    const { start, end, weekStartDate } = getBillingWindowForBillDate(billDate);
 
     return this.dataSource.transaction(async (manager) => {
+      if (typeof manager.query === 'function') {
+        await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`commission-bill:${shopId}:${billDate}`]);
+      }
       const billRepo = manager.getRepository(CommissionBill);
       const videoChargeRepo = manager.getRepository(VideoUploadCharge);
       const adChargeRepo = manager.getRepository(AdCampaignCharge);
       const orderRepo = manager.getRepository(Order);
+      const scopedShopRepo = manager.getRepository(Shop);
+      const shop = await scopedShopRepo.findOne({ where: { id: shopId }, lock: { mode: 'pessimistic_write' } });
+      if (!shop) throw new NotFoundException('Shop not found');
 
-      const existingBill = await billRepo.findOne({
-        where: { shopId, billDate: weekEndingFriday },
-        lock: { mode: 'pessimistic_write' },
-      });
+      let existingBill = await billRepo.findOne({ where: { shopId, billDate }, lock: { mode: 'pessimistic_write' } });
+      const priorFriday = weekStartDate;
+      const priorLegacyBill = await billRepo.findOne({ where: { shopId, billDate: priorFriday } });
+      if (priorLegacyBill && priorLegacyBill.weekStartDate === getWeekStartSaturday(priorFriday)) {
+        await this.linkLegacyBillOrders(orderRepo, priorLegacyBill);
+      }
+
+      // A pre-deployment Friday 22:00 run may have created this date using the old Sat–Fri window.
+      if (existingBill && existingBill.weekStartDate === getWeekStartSaturday(billDate)) {
+        await this.linkLegacyBillOrders(orderRepo, existingBill);
+        return existingBill;
+      }
 
       const orders = await orderRepo.find({
         where: {
           shopId,
           status: OrderStatus.DELIVERED,
+          paymentStatus: Not(PaymentStatus.REFUNDED),
           deliveredAt: Between(start, end),
+          billedInCommissionBillId: IsNull(),
         },
       });
+      const unbilledVideoCharges = await this.findUnbilledVideoCharges(videoChargeRepo, shopId, start, end);
+      const unbilledAdCharges = await this.findUnbilledAdCharges(adChargeRepo, shopId, start, end);
+      const addedOrderValue = orders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
+      const addedCommission = Number(orders.reduce((sum, order) => sum + Number(order.commissionAmount || 0), 0).toFixed(2));
+      const addedVideoFees = Number(unbilledVideoCharges.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2));
+      const addedAdFees = Number(unbilledAdCharges.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2));
 
-      const unbilledVideoCharges = await this.findUnbilledVideoCharges(
-        videoChargeRepo,
-        shopId,
-        start,
-        end,
-      );
-      const unbilledAdCharges = await this.findUnbilledAdCharges(
-        adChargeRepo,
-        shopId,
-        start,
-        end,
-      );
-
-      const totalOrderValue = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-      const commissionAmount = parseFloat(
-        orders.reduce((sum, o) => sum + Number(o.commissionAmount), 0).toFixed(2),
-      );
-      const commissionPercent =
-        totalOrderValue > 0
-          ? parseFloat(((commissionAmount / totalOrderValue) * 100).toFixed(2))
-          : 0;
-
-      const additionalVideoFees = parseFloat(
-        unbilledVideoCharges.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2),
-      );
-      const additionalAdFees = parseFloat(
-        unbilledAdCharges.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2),
-      );
+      if (!existingBill && orders.length === 0 && unbilledVideoCharges.length === 0 && unbilledAdCharges.length === 0) return null;
+      if (existingBill?.status === CommissionBillStatus.PAID) return existingBill;
 
       if (existingBill) {
-        // Paid bills are never reopened — late accruals stay unbilled until a later week
-        // (picked up via carryover in findUnbilled* on the next generate run).
-        if (existingBill.status === CommissionBillStatus.PAID) {
-          return existingBill;
-        }
-
-        const hasTopUp =
-          additionalVideoFees > 0 ||
-          additionalAdFees > 0 ||
-          existingBill.orderCount !== orders.length ||
-          Number(existingBill.commissionAmount) !== commissionAmount;
-
-        if (!hasTopUp) {
-          return existingBill;
-        }
-
-        existingBill.orderCount = orders.length;
-        existingBill.totalOrderValue = totalOrderValue;
-        existingBill.commissionAmount = commissionAmount;
-        existingBill.commissionPercent = commissionPercent;
-        existingBill.videoUploadFees = parseFloat(
-          (Number(existingBill.videoUploadFees) + additionalVideoFees).toFixed(2),
-        );
-        existingBill.adCampaignFees = parseFloat(
-          (Number(existingBill.adCampaignFees) + additionalAdFees).toFixed(2),
-        );
-
-        const bill = await billRepo.save(existingBill);
-
-        await this.linkChargesToBill(
-          videoChargeRepo,
-          adChargeRepo,
-          unbilledVideoCharges,
-          unbilledAdCharges,
-          bill.id,
-        );
-
-        return bill;
+        if (orders.length === 0 && addedVideoFees === 0 && addedAdFees === 0) return existingBill;
+        existingBill.orderCount += orders.length;
+        existingBill.totalOrderValue = Number(existingBill.totalOrderValue) + addedOrderValue;
+        existingBill.commissionAmount = Number((Number(existingBill.commissionAmount) + addedCommission).toFixed(2));
+        existingBill.commissionPercent = existingBill.totalOrderValue > 0
+          ? Number((existingBill.commissionAmount / existingBill.totalOrderValue * 100).toFixed(2)) : 0;
+        existingBill.videoUploadFees = Number((Number(existingBill.videoUploadFees) + addedVideoFees).toFixed(2));
+        existingBill.adCampaignFees = Number((Number(existingBill.adCampaignFees) + addedAdFees).toFixed(2));
+        const saved = await billRepo.save(existingBill);
+        await this.markOrdersBilled(orderRepo, orders, saved.id);
+        await this.linkChargesToBill(videoChargeRepo, adChargeRepo, unbilledVideoCharges, unbilledAdCharges, saved.id);
+        return saved;
       }
 
-      if (
-        orders.length === 0 &&
-        unbilledVideoCharges.length === 0 &&
-        unbilledAdCharges.length === 0
-      ) {
-        return null;
-      }
-
-      const bill = await billRepo.save(
-        billRepo.create({
-          shopId,
-          billDate: weekEndingFriday,
-          weekStartDate,
-          orderCount: orders.length,
-          totalOrderValue,
-          commissionAmount,
-          commissionPercent,
-          videoUploadFees: additionalVideoFees,
-          adCampaignFees: additionalAdFees,
-          fineAmount: 0,
-          daysOverdue: 0,
-          status: CommissionBillStatus.PENDING,
-        }),
-      );
-
-      await this.linkChargesToBill(
-        videoChargeRepo,
-        adChargeRepo,
-        unbilledVideoCharges,
-        unbilledAdCharges,
-        bill.id,
-      );
-
-      return bill;
+      const commissionPercent = addedOrderValue > 0 ? Number((addedCommission / addedOrderValue * 100).toFixed(2)) : 0;
+      const created = await billRepo.save(billRepo.create({
+        shopId,
+        billDate,
+        weekStartDate,
+        orderCount: orders.length,
+        totalOrderValue: addedOrderValue,
+        commissionAmount: addedCommission,
+        commissionPercent,
+        videoUploadFees: addedVideoFees,
+        adCampaignFees: addedAdFees,
+        fineAmount: 0,
+        daysOverdue: 0,
+        status: CommissionBillStatus.PENDING,
+      }));
+      await this.markOrdersBilled(orderRepo, orders, created.id);
+      await this.linkChargesToBill(videoChargeRepo, adChargeRepo, unbilledVideoCharges, unbilledAdCharges, created.id);
+      return created;
     });
+  }
+
+  private async markOrdersBilled(orderRepo: Repository<Order>, orders: Order[], billId: string) {
+    if (!orders.length) return;
+    const result = await orderRepo.update({
+      id: In(orders.map((order) => order.id)),
+      billedInCommissionBillId: IsNull(),
+      status: OrderStatus.DELIVERED,
+      paymentStatus: Not(PaymentStatus.REFUNDED),
+    }, { billedInCommissionBillId: billId });
+    if (result.affected !== orders.length) {
+      throw new BadRequestException(`Commission bill ${billId} could not atomically claim every eligible delivered order. Transaction rolled back for safe retry.`);
+    }
+  }
+
+  /** Link a legacy Sat–Fri bill only when its complete historic order total reconciles exactly. */
+  private async linkLegacyBillOrders(orderRepo: Repository<Order>, bill: CommissionBill) {
+    const legacyStart = getWeekStartSaturday(bill.billDate);
+    const legacyRange = {
+      start: new Date(`${legacyStart}T00:00:00+05:30`),
+      end: new Date(`${bill.billDate}T23:59:59.999+05:30`),
+    };
+    const orders = await orderRepo.find({
+      where: { shopId: bill.shopId, status: OrderStatus.DELIVERED, deliveredAt: Between(legacyRange.start, legacyRange.end) },
+    });
+    const amount = Number(orders.reduce((sum, order) => sum + Number(order.commissionAmount || 0), 0).toFixed(2));
+    if (orders.length !== Number(bill.orderCount) || amount !== Number(bill.commissionAmount)) {
+      throw new BadRequestException(`Legacy bill ${bill.id} cannot be reconciled to delivered order rows. Pause this shop's cut-over bill and reconcile order references manually to prevent duplicate or skipped commission.`);
+    }
+    await this.markOrdersBilled(orderRepo, orders.filter((order) => !order.billedInCommissionBillId), bill.id);
   }
 
   /**
@@ -513,9 +464,8 @@ export class CommissionService {
 
   // ─── Admin: platform summary ──────────────────────────────────
   async getAdminSummary() {
-    const weekEndingFriday = getWeekEndingFriday();
-    const weekStartSaturday = getWeekStartSaturday(weekEndingFriday);
-    const weekStart = parseDateOnly(weekStartSaturday);
+    const weekEndingFriday = getMostRecentFriday();
+    const { start: weekStart } = getBillingWindowForBillDate(weekEndingFriday);
     const monthPrefix = toIstDateString().slice(0, 7);
 
     const outstandingRow = await this.billRepo

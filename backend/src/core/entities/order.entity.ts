@@ -84,6 +84,9 @@ export class Order {
   @Column({ type: 'decimal', precision: 12, scale: 2, default: 0 })
   commissionAmount: number;
 
+  @Column({ type: 'uuid', nullable: true })
+  billedInCommissionBillId: string | null;
+
   @Column({ type: 'decimal', precision: 5, scale: 2, default: 0, name: 'commissionRate' })
   commissionPercent: number;
 
