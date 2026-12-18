@@ -229,6 +229,15 @@ describe('OrdersService.verifyDeliveryOtp', () => {
     expect(orderRepository.save).not.toHaveBeenCalled();
   });
 
+  it('rejects an incorrect Delivery Code before changing the order', async () => {
+    orderRepository.findOne.mockResolvedValue(
+      mockOrder({ status: OrderStatus.OUT_FOR_DELIVERY, deliveryOtp: '654321' }),
+    );
+    await expect(service.verifyDeliveryOtp(ORDER_ID, '000000', { id: OWNER_ID, role: UserRole.CUSTOMER }))
+      .rejects.toThrow(/invalid delivery code/i);
+    expect(orderRepository.save).not.toHaveBeenCalled();
+  });
+
   it('treats seller as customer buyer when verifying OTP on their own purchase', async () => {
     orderRepository.findOne.mockResolvedValue(
       mockOrder({

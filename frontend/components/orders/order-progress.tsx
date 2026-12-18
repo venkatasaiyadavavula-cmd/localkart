@@ -11,9 +11,10 @@ interface OrderProgressProps {
   status: string;
   variant?: 'vertical' | 'compact';
   liveHint?: string;
+  reason?: string | null;
 }
 
-export function OrderProgress({ status, variant = 'vertical', liveHint }: OrderProgressProps) {
+export function OrderProgress({ status, variant = 'vertical', liveHint, reason }: OrderProgressProps) {
   const currentIdx = getTrackingStepIndex(status);
   const isCancelled = status === 'cancelled' || status === 'rejected';
 
@@ -22,8 +23,8 @@ export function OrderProgress({ status, variant = 'vertical', liveHint }: OrderP
       <div className="flex items-center gap-3 rounded-2xl bg-red-50 px-4 py-3 text-red-700">
         <XCircle className="h-5 w-5 flex-shrink-0" />
         <div>
-          <p className="text-sm font-bold">{status === 'rejected' ? 'Order Rejected' : 'Order Cancelled'}</p>
-          <p className="text-xs opacity-80">This order will not be delivered</p>
+          <p className="text-sm font-bold">{status === 'rejected' ? 'Order rejected' : 'Order cancelled'}</p>
+          <p className="text-xs opacity-80">{status === 'rejected' ? 'The seller rejected this order.' : reason === 'SELLER_NO_RESPONSE' ? 'The seller did not respond in time.' : 'This order will not be delivered.'}</p>
         </div>
       </div>
     );
