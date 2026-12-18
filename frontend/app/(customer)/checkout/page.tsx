@@ -35,6 +35,7 @@ import { useShop } from '@/hooks/use-shop';
 import { useAuth } from '@/hooks/use-auth';
 import { useLocationStore, useDeliveryCharge } from '@/store/location-store';
 import { formatPrice } from '@/lib/utils';
+import { formatSavedAddress } from '@/lib/address-format';
 import { ordersApi } from '@/lib/api/orders';
 import { addressesApi } from '@/lib/api/addresses';
 import { LocationPicker } from '@/components/map/location-picker';
@@ -70,7 +71,7 @@ export default function CheckoutPage() {
         ...addr,
         name: addr.label || user?.name || '',
         phone: user?.phone || '',
-        address: addr.fullAddress || addr.address || '',
+        address: formatSavedAddress(addr.fullAddress || addr.address || ''),
         city: addr.city || 'Kadapa',
         state: addr.state || 'Andhra Pradesh',
         pincode: addr.pincode || '',
@@ -200,7 +201,7 @@ export default function CheckoutPage() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-bold text-gray-800 capitalize">{addr.type || 'Home'}</p>
-                          <p className="text-xs text-gray-500 truncate">{addr.address}, {addr.city}</p>
+                          <p className="text-xs text-gray-500 truncate">{formatSavedAddress(addr.address)}, {addr.city}</p>
                         </div>
                         {addr.isDefault && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: '#EEF0FE', color: '#3D5AF1' }}>Default</span>
