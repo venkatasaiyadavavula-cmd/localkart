@@ -715,6 +715,64 @@ export class OrdersService {
     }
   }
 
+  private async moveOrderOutForDelivery(orderId: string, shopId: string) {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    let committed = false;
+    try {
+      const order = await this.lockedOrder(queryRunner.manager, { id: orderId, shopId }, ['shop', 'customer']);
+      if (!order) throw new NotFoundException('Order not found');
+      if (order.status === OrderStatus.OUT_FOR_DELIVERY) {
+        await queryRunner.commitTransaction();
+        committed = true;
+        delete order.deliveryOtp;
+        return this.formatOrderResponse(order);
+      }
+
+      const nextByStatus: Partial<Record<OrderStatus, OrderStatus>> = {
+        [OrderStatus.CONFIRMED]: OrderStatus.PROCESSING,
+        [OrderStatus.PROCESSING]: OrderStatus.READY_FOR_PICKUP,
+        [OrderStatus.READY_FOR_PICKUP]: OrderStatus.OUT_FOR_DELIVERY,
+      };
+      let next = nextByStatus[order.status];
+      if (!next) throw new BadRequestException(`Cannot transition from ${order.status} to ${OrderStatus.OUT_FOR_DELIVERY}`);
+      while (true) {
+        if (!next) throw new BadRequestException(`Cannot transition from ${order.status} to ${OrderStatus.OUT_FOR_DELIVERY}`);
+        if (!this.stateMachine.canTransition(order.status, next)) {
+          throw new BadRequestException(`Cannot transition from ${order.status} to ${next}`);
+        }
+        order.status = next;
+        if (order.status === OrderStatus.OUT_FOR_DELIVERY) break;
+        next = nextByStatus[order.status];
+        if (!next) throw new BadRequestException(`Cannot transition from ${order.status} to ${OrderStatus.OUT_FOR_DELIVERY}`);
+      }
+      order.deliveryOtp = order.deliveryOtp || generateOtp();
+      if (!order.deliveryLatitude && order.shop?.latitude) {
+        order.deliveryLatitude = Number(order.shop.latitude);
+        order.deliveryLongitude = Number(order.shop.longitude);
+        order.locationUpdatedAt = new Date();
+      }
+      if (!order.deliveryStaffName) order.deliveryStaffName = 'Delivery Partner';
+      await queryRunner.manager.save(order);
+      await queryRunner.commitTransaction();
+      committed = true;
+      this.emitStatus(orderId, order);
+      if (order.customer?.phone) {
+        this.notify('WhatsApp status update failed', () => this.notificationsService.sendOrderStatusWhatsApp(order.customer.phone, order.customer.name, order.orderNumber, OrderStatus.OUT_FOR_DELIVERY));
+        this.notify('Delivery Code SMS failed', () => this.notificationsService.sendDeliveryOtp(order.customer.phone, order.deliveryOtp));
+      }
+      delete order.deliveryOtp;
+      if (order.customer) delete order.customer.password;
+      return this.formatOrderResponse(order);
+    } catch (error) {
+      if (!committed) await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
   async updateOrderStatusBySeller(orderId: string, sellerId: string, updateDto: UpdateOrderStatusDto) {
     const shop = await this.shopRepository.findOne({ where: { ownerId: sellerId } });
     if (!shop) throw new NotFoundException('Shop not found');
@@ -729,6 +787,9 @@ export class OrdersService {
     if (order.status === OrderStatus.REJECTED && status === OrderStatus.REJECTED && order.sellerReasonCode === updateDto.reasonCode) { delete order.deliveryOtp; return this.formatOrderResponse(order); }
     if (status === OrderStatus.DELIVERED) throw new BadRequestException('Delivered status can only be set via Delivery Code verification. Ask the customer for their Delivery Code.');
     if (status === OrderStatus.REJECTED && !isSellerRejectionReason(updateDto.reasonCode)) throw new BadRequestException('Select one valid rejection reason.');
+    if (status === OrderStatus.OUT_FOR_DELIVERY && [OrderStatus.CONFIRMED, OrderStatus.PROCESSING].includes(order.status)) {
+      return this.moveOrderOutForDelivery(orderId, shop.id);
+    }
     if (!this.stateMachine.canTransition(order.status, status)) throw new BadRequestException(`Cannot transition from ${order.status} to ${status}`);
 
     if (status === OrderStatus.CANCELLED) {

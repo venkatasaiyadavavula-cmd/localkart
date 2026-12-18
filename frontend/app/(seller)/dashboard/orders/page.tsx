@@ -20,12 +20,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { SellerOrderResponse, SellerOrderSoundToggle } from '@/components/seller/seller-order-response';
 import { isWaitingForSeller, SELLER_RESPONSE_MINUTES } from '@/lib/order-seller-reasons';
 import { useSellerOrderSound } from '@/hooks/use-seller-order-sound';
-
-const statusFlow: Record<string, { next: OrderStatus; label: string; color: string }> = {
-  confirmed:        { next: 'processing',        label: '📦 Start Preparing',  color: 'bg-green-500 hover:bg-green-600' },
-  processing:       { next: 'ready_for_pickup',  label: '📦 Mark Ready',        color: 'bg-blue-500 hover:bg-blue-600' },
-  ready_for_pickup: { next: 'out_for_delivery',  label: '🛵 Out for Delivery',  color: 'bg-orange-500 hover:bg-orange-600' },
-};
+import { SELLER_ORDER_TABS, sellerOrderAction, sellerOrderTabMatches, type SellerOrderStage } from '@/lib/seller-order-stages';
 
 const statusBadge: Record<string, string> = {
   pending_otp:      'bg-amber-100 text-amber-800',
@@ -39,17 +34,10 @@ const statusBadge: Record<string, string> = {
   cancelled:        'bg-red-100 text-red-700',
 };
 
-const tabs = [
-  { label: '⏳ Waiting', value: 'waiting_for_seller' },
-  { label: '🔔 Accepted', value: 'confirmed' },
-  { label: '📦 Active', value: 'processing' },
-  { label: '🛵 Delivery', value: 'out_for_delivery' },
-  { label: '✅ Done', value: 'delivered' },
-  { label: 'All', value: 'all' },
-];
+const tabs = SELLER_ORDER_TABS;
 
 export default function SellerOrdersPage() {
-  const [activeTab, setActiveTab] = useState('waiting_for_seller');
+  const [activeTab, setActiveTab] = useState<SellerOrderStage>('new');
   const [searchQuery, setSearchQuery] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [otpOrderId, setOtpOrderId] = useState<string | null>(null);
@@ -58,16 +46,15 @@ export default function SellerOrdersPage() {
     search: searchQuery,
   });
 
-  const orders = (allOrdersList || []).filter((o: { status: string }) => {
-    if (activeTab === 'all') return true;
-    if (activeTab === 'waiting_for_seller') return isWaitingForSeller(o.status);
-    if (activeTab === 'processing') return ['processing', 'ready_for_pickup'].includes(o.status);
-    return o.status === activeTab;
-  });
-
-  const otpCount = (allOrdersList || []).filter((o: { status: string }) => isWaitingForSeller(o.status)).length;
+  const orders = (allOrdersList || []).filter((o: { status: string }) => sellerOrderTabMatches(activeTab, o.status));
+  const stageCounts = {
+    new: (allOrdersList || []).filter((o: { status: string }) => isWaitingForSeller(o.status)).length,
+    preparing: (allOrdersList || []).filter((o: { status: string }) => ['confirmed', 'processing', 'ready_for_pickup'].includes(o.status)).length,
+    out_for_delivery: (allOrdersList || []).filter((o: { status: string }) => o.status === 'out_for_delivery').length,
+    done: (allOrdersList || []).filter((o: { status: string }) => o.status === 'delivered').length,
+  };
+  const otpCount = stageCounts.new;
   const sound = useSellerOrderSound((allOrdersList || []).filter((order) => isWaitingForSeller(order.status)).map((order) => order.id));
-  const newCount = (allOrdersList || []).filter((o: { status: string }) => o.status === 'confirmed').length;
 
   const handleStatusUpdate = async (orderId: string, newStatus: OrderStatus) => {
     setUpdatingId(orderId);
@@ -87,11 +74,9 @@ export default function SellerOrdersPage() {
         <div className="flex items-center justify-between mb-3">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Orders</h1>
-            {(otpCount > 0 || newCount > 0) && (
+            {otpCount > 0 && (
               <p className="text-xs text-orange-600 font-semibold animate-pulse">
-                {otpCount > 0 && `⏳ ${otpCount} awaiting your response`}
-                {otpCount > 0 && newCount > 0 && ' · '}
-                {newCount > 0 && `🔔 ${newCount} new`}
+                {otpCount} new order{otpCount === 1 ? '' : 's'} waiting for your response
               </p>
             )}
           </div>
@@ -110,9 +95,7 @@ export default function SellerOrdersPage() {
 
         <div className="flex gap-2 overflow-x-auto scrollbar-hide">
           {tabs.map(tab => {
-            const badgeCount =
-              tab.value === 'waiting_for_seller' ? otpCount :
-              tab.value === 'confirmed' ? newCount : 0;
+            const badgeCount = tab.value === 'all' ? (allOrdersList || []).length : stageCounts[tab.value];
             return (
               <button
                 key={tab.value}
@@ -135,7 +118,7 @@ export default function SellerOrdersPage() {
       </div>
 
       <div className="px-4 py-3 space-y-3">
-        {activeTab === 'waiting_for_seller' && otpCount > 0 && (
+        {activeTab === 'new' && otpCount > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{otpCount} new order{otpCount === 1 ? '' : 's'} waiting for your response. Accept or reject within {SELLER_RESPONSE_MINUTES} minutes.</div>
         )}
         {isError ? (
@@ -157,7 +140,7 @@ export default function SellerOrdersPage() {
             </div>
           )
           : orders.map((order: any) => {
-            const nextAction = statusFlow[order.status];
+            const action = sellerOrderAction(order.status);
             const isUpdating = updatingId === order.id;
 
             return (
@@ -216,21 +199,17 @@ export default function SellerOrdersPage() {
                   </div>
                 </div>
 
-                {nextAction && (
+                {action === 'out_for_delivery' && (
                   <div className="px-4 pb-4">
-                    <Button
-                      onClick={() => handleStatusUpdate(order.id, nextAction.next)}
-                      disabled={isUpdating}
-                      className={`w-full h-11 rounded-xl font-bold text-sm ${nextAction.color} text-white border-0`}
-                    >
-                      {isUpdating ? '⏳ Updating...' : nextAction.label}
+                    <Button onClick={() => handleStatusUpdate(order.id, 'out_for_delivery')} disabled={isUpdating} className="w-full h-11 rounded-xl font-bold text-sm bg-orange-500 hover:bg-orange-600 text-white border-0">
+                      {isUpdating ? 'Updating...' : 'Out for delivery'}
                     </Button>
                   </div>
                 )}
 
                 {order.status === 'out_for_delivery' && (
                   <div className="px-4 pb-4 space-y-2">
-                    <Button className="w-full" onClick={() => setOtpOrderId(order.id)}>Confirm delivery with Delivery Code</Button>
+                    <Button className="w-full" onClick={() => setOtpOrderId(order.id)}>Mark delivered</Button>
                     <DeliveryLocationPanel
                       orderId={order.id}
                       staffName={order.deliveryStaffName}

@@ -155,7 +155,7 @@ export default function OrderDetailPage() {
               <h2 className="font-heading text-lg font-semibold">Order Progress</h2>
               <div className="mt-3"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} /></div>
               <div className="mt-6">
-                <OrderProgress status={order.status} />
+                <OrderProgress status={order.status} reason={order.sellerReasonCode} />
               </div>
               {canTrackLive(order.status) && (
                 <Button className="mt-4 w-full" asChild>

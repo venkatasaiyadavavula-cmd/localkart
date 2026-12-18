@@ -15,25 +15,16 @@ import { isWaitingForSeller } from '@/lib/order-seller-reasons';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { SELLER_ORDER_TABS, sellerOrderAction, sellerOrderTabMatches, type SellerOrderStage } from '@/lib/seller-order-stages';
+import { statusLabels, type OrderStatus } from '@/types/order';
 
-const statusFlow: Record<string, { next: string; label: string }> = {
-  confirmed:        { next: 'processing',        label: '📦 Start Preparing' },
-  processing:       { next: 'ready_for_pickup',  label: '📦 Mark Ready' },
-  ready_for_pickup: { next: 'out_for_delivery',  label: '🛵 Out for Delivery' },
-};
+const tabs = SELLER_ORDER_TABS;
 
-const tabs = [
-  { label: '⏳ Waiting', value: 'waiting_for_seller' },
-  { label: '🔔 Accepted', value: 'confirmed' },
-  { label: '📦 Active', value: 'processing' },
-  { label: '🛵 Delivery', value: 'out_for_delivery' },
-  { label: '✅ Done', value: 'delivered' },
-];
 
 type OtpMode = 'confirm_delivery';
 
 export default function WorkOrdersPage() {
-  const [activeTab, setActiveTab] = useState('waiting_for_seller');
+  const [activeTab, setActiveTab] = useState<SellerOrderStage>('new');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [otpTarget, setOtpTarget] = useState<{ orderId: string; mode: OtpMode } | null>(null);
   const qc = useQueryClient();
@@ -58,16 +49,14 @@ export default function WorkOrdersPage() {
     },
   });
 
-  const orders = (allOrders ?? []).filter((order) => {
-    if (activeTab === 'waiting_for_seller') return isWaitingForSeller(order.status);
-    if (activeTab === 'processing') {
-      return ['processing', 'ready_for_pickup'].includes(order.status);
-    }
-    return order.status === activeTab;
-  });
-
-  const otpCount = (allOrders ?? []).filter((o) => isWaitingForSeller(o.status)).length;
-  const newCount = (allOrders ?? []).filter((o) => o.status === 'confirmed').length;
+  const orders = (allOrders ?? []).filter((order) => sellerOrderTabMatches(activeTab, order.status));
+  const stageCounts = {
+    new: (allOrders ?? []).filter((o) => isWaitingForSeller(o.status)).length,
+    preparing: (allOrders ?? []).filter((o) => ['confirmed', 'processing', 'ready_for_pickup'].includes(o.status)).length,
+    out_for_delivery: (allOrders ?? []).filter((o) => o.status === 'out_for_delivery').length,
+    done: (allOrders ?? []).filter((o) => o.status === 'delivered').length,
+  };
+  const otpCount = stageCounts.new;
 
   const updateStatus = useMutation({
     mutationFn: ({ id, status, reasonCode, outOfStockProductIds }: { id: string; status: string; reasonCode?: string; outOfStockProductIds?: string[] }) =>
@@ -105,20 +94,13 @@ export default function WorkOrdersPage() {
       <div>
         <h1 className="text-xl font-black text-gray-900">Orders & Deliveries</h1>
         <p className="text-xs text-gray-500">
-          {otpCount > 0 || newCount > 0
-            ? [
-                otpCount > 0 && `⏳ ${otpCount} awaiting seller response`,
-                newCount > 0 && `🔔 ${newCount} new`,
-              ].filter(Boolean).join(' · ')
-            : 'Review and deliver orders'}
+          {otpCount > 0 ? `${otpCount} new order${otpCount === 1 ? '' : 's'} waiting for seller response` : 'Review and deliver orders'}
         </p>
       </div>
 
       <div className="flex gap-2 overflow-x-auto">
         {tabs.map((tab) => {
-          const badgeCount =
-            tab.value === 'waiting_for_seller' ? otpCount :
-            tab.value === 'confirmed' ? newCount : 0;
+          const badgeCount = tab.value === 'all' ? (allOrders ?? []).length : stageCounts[tab.value];
           return (
             <button
               key={tab.value}
@@ -139,7 +121,7 @@ export default function WorkOrdersPage() {
         })}
       </div>
 
-      {activeTab === 'waiting_for_seller' && otpCount > 0 && (
+      {activeTab === 'new' && otpCount > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{otpCount} order{otpCount === 1 ? '' : 's'} waiting for a seller response.</div>
       )}
 
@@ -153,7 +135,7 @@ export default function WorkOrdersPage() {
       ) : (
         <div className="space-y-3">
           {orders.map((order: any) => {
-            const next = statusFlow[order.status];
+            const action = sellerOrderAction(order.status);
             return (
               <div key={order.id} className="rounded-2xl border bg-white p-4">
                 <div className="flex items-start justify-between">
@@ -163,6 +145,10 @@ export default function WorkOrdersPage() {
                   </div>
                   <p className="font-black text-gray-900">{formatPrice(order.totalAmount)}</p>
                 </div>
+
+                <span className="mt-2 inline-flex rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">
+                  {statusLabels[order.status as OrderStatus] || order.status}
+                </span>
 
                 {isWaitingForSeller(order.status) && (
                   <SellerOrderResponse deadline={order.sellerResponseDeadline} items={order.items} onAccept={() => updateStatus.mutateAsync({ id: order.id, status: 'confirmed' })} onReject={(reasonCode, outOfStockProductIds) => updateStatus.mutateAsync({ id: order.id, status: 'rejected', reasonCode, outOfStockProductIds })} />
@@ -213,19 +199,19 @@ export default function WorkOrdersPage() {
                       className="w-full bg-emerald-600 hover:bg-emerald-700"
                       onClick={() => setOtpTarget({ orderId: order.id, mode: 'confirm_delivery' })}
                     >
-                      🔐 Enter Customer Delivery Code
+                      Mark delivered
                     </Button>
                     <DeliveryLocationPanel orderId={order.id} staffName={order.deliveryStaffName} />
                   </div>
                 )}
 
-                {next && (
+                {action === 'out_for_delivery' && (
                   <Button
                     className="mt-3 w-full bg-emerald-600 hover:bg-emerald-700"
                     disabled={updatingId === order.id}
-                    onClick={() => handleUpdate(order.id, next.next)}
+                    onClick={() => handleUpdate(order.id, 'out_for_delivery')}
                   >
-                    {updatingId === order.id ? 'Updating...' : next.label}
+                    {updatingId === order.id ? 'Updating...' : 'Out for delivery'}
                   </Button>
                 )}
 

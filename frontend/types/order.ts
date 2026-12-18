@@ -138,13 +138,13 @@ export const statusColors: Record<OrderStatus, string> = {
 };
 
 export const statusLabels: Record<OrderStatus, string> = {
-  pending_otp: 'Waiting for seller',
-  waiting_for_seller: 'Waiting for seller',
+  pending_otp: 'New',
+  waiting_for_seller: 'New',
   rejected: 'Rejected',
-  confirmed: 'Confirmed',
-  processing: 'Processing',
-  ready_for_pickup: 'Ready for Pickup',
-  out_for_delivery: 'Out for Delivery',
+  confirmed: 'Accepted',
+  processing: 'Preparing',
+  ready_for_pickup: 'Preparing',
+  out_for_delivery: 'Out for delivery',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
   return_requested: 'Return Requested',

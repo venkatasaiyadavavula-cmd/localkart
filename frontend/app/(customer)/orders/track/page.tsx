@@ -143,7 +143,7 @@ function TrackOrderContent() {
       } else if (data.status === 'cancelled') {
         toast.error(data.sellerReasonCode === 'SELLER_NO_RESPONSE' ? 'Seller did not respond in time.' : 'Order was cancelled');
       } else if (data.status === 'confirmed') {
-        toast.success("Seller accepted your order. It's on the way.");
+        toast.success('The seller accepted your order.');
       } else if (data.status === 'rejected') {
         toast.error('Seller rejected your order. No payment was taken.');
       }
@@ -440,7 +440,7 @@ function TrackOrderContent() {
           <p className="mb-4 text-sm font-extrabold text-gray-700" style={{ fontFamily: 'var(--font-display)' }}>
             Order Journey
           </p>
-          <OrderProgress status={orderStatus} liveHint={liveHint} />
+          <OrderProgress status={orderStatus} liveHint={liveHint} reason={sellerReason} />
         </div>
 
         {/* Address */}
