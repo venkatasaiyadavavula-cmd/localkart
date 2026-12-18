@@ -86,8 +86,12 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
       { id: 'd1', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED },
       { id: 'd2', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED },
       { id: 'd3', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED },
-      ...[OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.RETURNED, OrderStatus.CANCELLED]
-        .map((status, index) => ({ id: `x${index}`, totalAmount: 100, commissionAmount: 12, status })),
+      ...[1, 2, 3, 4].map((n) => ({
+        id: `c${n}`, totalAmount: 100, commissionAmount: 12, status: OrderStatus.CANCELLED,
+        cancellationReason: n === 4 ? 'SELLER_NO_RESPONSE' : 'CUSTOMER_CANCELLED',
+      })),
+      { id: 'rejected', totalAmount: 100, commissionAmount: 12, status: OrderStatus.REJECTED },
+      { id: 'returned', totalAmount: 100, commissionAmount: 12, status: OrderStatus.RETURNED },
       { id: 'refunded', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.REFUNDED },
     ] as Order[];
     orderRepo.find.mockImplementation(async ({ where }: any) => rows.filter((row) =>
