@@ -25,6 +25,7 @@ describe('migration discovery', () => {
     expect(patterns).toHaveLength(1);
     const actual = globSync(patterns[0]);
     expect(actual.map((file) => basename(file))).toContain('029_seller_order_response.ts');
+    expect(actual.map((file) => basename(file))).toContain('031_commission_billing_accrual.ts');
     expect(actual.filter((file) => testFile.test(file))).toEqual([]);
     const directory = mkdtempSync(join(__dirname, 'fixture-'));
     try {

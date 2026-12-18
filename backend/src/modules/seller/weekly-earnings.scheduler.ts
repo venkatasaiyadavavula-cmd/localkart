@@ -6,6 +6,8 @@ import { Order, OrderStatus } from '../../core/entities/order.entity';
 import { Shop } from '../../core/entities/shop.entity';
 import { CommissionBill } from '../../core/entities/commission-bill.entity';
 import { WhatsappService } from '../notifications/whatsapp.service';
+import { WEEKLY_BILL_CRON, COMMISSION_TIME_ZONE } from '../payments/commission.constants';
+import { formatWeekLabel, getBillingWindowForBillDate, getMostRecentFriday } from '../payments/commission-week.util';
  
 @Injectable()
 export class WeeklyEarningsScheduler {
@@ -21,19 +23,14 @@ export class WeeklyEarningsScheduler {
     private readonly whatsappService: WhatsappService,
   ) {}
  
-  // Every Friday 9 PM IST
-  @Cron('0 21 * * 5', { timeZone: 'Asia/Kolkata' })
+  // Same Friday 00:00 IST cutoff as commission billing: previous Friday through Thursday.
+  @Cron(WEEKLY_BILL_CRON, { timeZone: COMMISSION_TIME_ZONE })
   async sendWeeklyEarnings() {
     this.logger.log('Weekly earnings notifications: processing');
  
-    const now      = new Date();
-    const friday   = new Date(now);
-    const monday   = new Date(now);
-    monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
-    monday.setHours(0, 0, 0, 0);
-    friday.setHours(23, 59, 59, 999);
- 
-    const weekLabel = `${monday.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${friday.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+    const billDate = getMostRecentFriday(new Date());
+    const { start, end, weekStartDate } = getBillingWindowForBillDate(billDate);
+    const weekLabel = formatWeekLabel(weekStartDate, billDate);
  
     const shops = await this.shopRepo.find({ where: { status: 'approved' as any } });
  
@@ -46,7 +43,7 @@ export class WeeklyEarningsScheduler {
         where: {
           shopId:    shop.id,
           status:    OrderStatus.DELIVERED,
-          createdAt: Between(monday, friday),
+          deliveredAt: Between(start, end),
         },
       });
  

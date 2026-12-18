@@ -31,7 +31,7 @@ export class CommissionBill {
   @Column({ type: 'date' })
   billDate: string;
 
-  /** Saturday starting the Sat–Fri billing week; billDate is the ending Friday (due date). */
+  /** Friday 00:00 IST start of the billing window; billDate is the due Friday. Legacy rows may still encode Saturday starts. */
   @Column({ type: 'date', nullable: true })
   weekStartDate: string | null;
 
