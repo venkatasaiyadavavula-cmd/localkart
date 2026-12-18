@@ -1,6 +1,6 @@
 import { CommissionService } from './commission.service';
 import { CommissionBill, CommissionBillStatus } from '../../core/entities/commission-bill.entity';
-import { Order, OrderStatus } from '../../core/entities/order.entity';
+import { Order, OrderStatus, PaymentStatus } from '../../core/entities/order.entity';
 import { Shop } from '../../core/entities/shop.entity';
 import { VideoUploadCharge } from '../../core/entities/video-upload-charge.entity';
 import { AdCampaignCharge } from '../../core/entities/ad-campaign-charge.entity';
@@ -86,10 +86,12 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
       { id: 'd1', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED },
       { id: 'd2', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED },
       { id: 'd3', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED },
-      ...[1, 2, 3, 4].map((n) => ({ id: `c${n}`, totalAmount: 100, commissionAmount: 12, status: OrderStatus.CANCELLED })),
+      ...[OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.RETURNED, OrderStatus.CANCELLED]
+        .map((status, index) => ({ id: `x${index}`, totalAmount: 100, commissionAmount: 12, status })),
+      { id: 'refunded', totalAmount: 100, commissionAmount: 12, status: OrderStatus.DELIVERED, paymentStatus: PaymentStatus.REFUNDED },
     ] as Order[];
     orderRepo.find.mockImplementation(async ({ where }: any) => rows.filter((row) =>
-      row.status === where.status && !(row as any).billedInCommissionBillId));
+      row.status === where.status && row.paymentStatus !== PaymentStatus.REFUNDED && !(row as any).billedInCommissionBillId));
     orderRepo.update.mockImplementation(async (where: any, patch: any) => {
       for (const id of where.id._value) Object.assign(rows.find((row) => row.id === id), patch);
       return { affected: where.id._value.length } as any;
@@ -101,6 +103,8 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
     const query = orderRepo.find.mock.calls[0][0];
     expect(query.where.status).toBe(OrderStatus.DELIVERED);
     expect(query.where.deliveredAt).toBeDefined();
+    expect(query.where.paymentStatus._type).toBe('not');
+    expect(query.where.paymentStatus._value).toBe(PaymentStatus.REFUNDED);
     expect(query.where.billedInCommissionBillId).toBeDefined();
     expect(manager.query).toHaveBeenCalledWith(
       'SELECT pg_advisory_xact_lock(hashtext($1))',
