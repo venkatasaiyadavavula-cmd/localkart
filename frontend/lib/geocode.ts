@@ -157,16 +157,15 @@ export function getLocationDisplayLabel(location: {
   const fromParts = formatLocationParts({
     city: location.city,
     state: location.state,
-    latitude: location.latitude,
-    longitude: location.longitude,
   });
 
   if (fromParts) return fromParts;
 
   if (location.address) {
     const short = location.address.split(',').slice(0, 2).join(',').trim();
-    return short || fallback;
+    if (short && !/^[-+]?\d{1,3}(?:\.\d+)?°?\s*,\s*[-+]?\d{1,3}(?:\.\d+)?°?$/.test(short)) return short;
   }
 
+  if (location.latitude != null && location.longitude != null) return `${location.latitude.toFixed(2)}°, ${location.longitude.toFixed(2)}°`;
   return fallback;
 }

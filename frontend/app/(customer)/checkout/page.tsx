@@ -105,30 +105,15 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (location) {
-      setValue('city', 'Kadapa');
-      setValue('state', 'Andhra Pradesh');
+      if (location.city) setValue('city', location.city);
+      if (location.state) setValue('state', location.state);
+      if (location.pincode) setValue('pincode', location.pincode);
     }
   }, [location, setValue]);
 
   const onSubmit = async (data: AddressFormData) => {
     setIsSubmitting(true);
     try {
-      if (data.saveAddress) {
-        try {
-          await addressesApi.create({
-            type: data.type || 'home',
-            label: data.name || 'Home',
-            fullAddress: [data.address, data.city, data.state, data.pincode].filter(Boolean).join(', '),
-            pincode: data.pincode,
-            latitude: location?.latitude,
-            longitude: location?.longitude,
-            isDefault: false,
-          });
-        } catch {
-          // non-blocking — order can still proceed
-        }
-      }
-
       const order = await ordersApi.createOrder({
         shippingAddress: toShippingAddressPayload(data, {
           latitude: location?.latitude,
@@ -136,6 +121,8 @@ export default function CheckoutPage() {
         }),
         paymentMethod: 'cod',
         deliveryNotes,
+        saveAddress: data.saveAddress,
+        addressType: data.type || 'home',
       });
 
       placed.current = true;

@@ -11,6 +11,7 @@ import { Shop } from '../../core/entities/shop.entity';
 import { User } from '../../core/entities/user.entity';
 import { Transaction } from '../../core/entities/transaction.entity';
 import { ReturnRequest } from '../../core/entities/return-request.entity';
+import { SavedAddress } from '../../core/entities/saved-address.entity';
 import { CartModule } from '../cart/cart.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { LocationModule } from '../location/location.module';
@@ -19,7 +20,7 @@ import { SellerResponseScheduler } from './seller-response.scheduler';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Order, OrderItem, Product, Shop, User, Transaction, ReturnRequest]),
+    TypeOrmModule.forFeature([Order, OrderItem, Product, Shop, User, Transaction, ReturnRequest, SavedAddress]),
     CartModule,
     NotificationsModule,
     LocationModule,
