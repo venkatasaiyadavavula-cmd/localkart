@@ -14,6 +14,8 @@ export interface CreateOrderData {
     longitude?: number;
   };
   deliveryNotes?: string;
+  saveAddress?: boolean;
+  addressType?: 'home' | 'work' | 'other';
 }
 
 export const ordersApi = {

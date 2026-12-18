@@ -121,9 +121,18 @@ export function formatDeliveryAddress(address: unknown): string {
   if (typeof address === 'string') return address;
   if (typeof address === 'object') {
     const a = address as Record<string, string | undefined>;
-    return [a.address || a.fullAddress, a.city, a.pincode, a.landmark]
-      .filter(Boolean)
-      .join(', ');
+    const line = a.address || a.fullAddress || '';
+    const parts = line.split(',').map((part) => part.trim()).filter(Boolean);
+    const normalizedParts = new Set(parts.map((part) => part.toLocaleLowerCase('en-IN').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()));
+    const suffixes = [a.city, a.state, a.pincode, a.landmark].filter((part): part is string => Boolean(part));
+    for (const part of suffixes) {
+      const normalized = part.toLocaleLowerCase('en-IN').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      if (!normalizedParts.has(normalized)) {
+        parts.push(part);
+        normalizedParts.add(normalized);
+      }
+    }
+    return parts.join(', ');
   }
   return String(address);
 }

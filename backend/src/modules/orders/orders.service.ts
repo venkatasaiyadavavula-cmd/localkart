@@ -13,6 +13,7 @@ import { OrderItem } from '../../core/entities/order-item.entity';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
 import { Shop, ShopStatus } from '../../core/entities/shop.entity';
 import { User, UserRole } from '../../core/entities/user.entity';
+import { SavedAddress, AddressType } from '../../core/entities/saved-address.entity';
 import { Transaction, TransactionStatus, TransactionType } from '../../core/entities/transaction.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
@@ -163,8 +164,53 @@ export class OrdersService {
     }
   }
 
+  private normalizeAddressPart(value?: string) {
+    return (value ?? '').normalize('NFKC').toLocaleLowerCase('en-IN').replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  private canonicalAddressText(parts: { address?: string; city?: string; state?: string; pincode?: string }) {
+    const suffixes = [parts.city, parts.state, parts.pincode].filter(Boolean).map((part) => this.normalizeAddressPart(part));
+    const line = (parts.address ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+    const cleanLine = line.filter((part) => !suffixes.includes(this.normalizeAddressPart(part)));
+    return [...cleanLine, parts.city, parts.state, parts.pincode].filter(Boolean).map((part) => part!.trim()).filter((part, index, all) => all.findIndex((other) => this.normalizeAddressPart(other) === this.normalizeAddressPart(part)) === index).join(', ');
+  }
+
+  private async saveOrReuseAddress(manager: EntityManager, userId: string, shipping: any, requestedType?: string) {
+    // Keep this safe even if address-saving is later called outside the checkout's user-row lock.
+    await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [userId]);
+    const repo = manager.getRepository(SavedAddress);
+    const existing = await repo.find({ where: { userId } });
+    const normalize = (value: string) => this.normalizeAddressPart(value);
+    const targetLine = normalize(shipping.address);
+    const targetPin = normalize(shipping.pincode);
+    const targetName = normalize(shipping.name);
+    const coordsMatch = (address: SavedAddress) => {
+      if (shipping.latitude == null || shipping.longitude == null || address.latitude == null || address.longitude == null) return false;
+      const lat1 = Number(shipping.latitude) * Math.PI / 180;
+      const lat2 = Number(address.latitude) * Math.PI / 180;
+      const dLat = lat2 - lat1;
+      const dLon = (Number(address.longitude) - Number(shipping.longitude)) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+      return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) <= 5;
+    };
+    const duplicate = existing.find((address) => {
+      const text = normalize(address.fullAddress);
+      const sameStructured = normalize(address.label) === targetName && targetPin && normalize(address.pincode ?? '') === targetPin && text.includes(targetLine);
+      return Boolean(sameStructured || coordsMatch(address));
+    });
+    if (duplicate) return duplicate;
+    const type = (['home', 'work', 'other'].includes(requestedType ?? '') ? requestedType : 'home') as AddressType;
+    return repo.save(repo.create({
+      userId, type, label: shipping.name.trim(),
+      fullAddress: this.canonicalAddressText(shipping), pincode: shipping.pincode.trim(),
+      latitude: shipping.latitude, longitude: shipping.longitude, isDefault: existing.length === 0,
+    }));
+  }
+
   async createOrder(userId: string, createOrderDto: CreateOrderDto) {
-    const { paymentMethod = PaymentMethod.COD, shippingAddress, deliveryNotes } = createOrderDto;
+    const { paymentMethod = PaymentMethod.COD, deliveryNotes } = createOrderDto;
+    const rawAddress = createOrderDto.shippingAddress;
+    const shippingAddress = { ...rawAddress, address: this.canonicalAddressText(rawAddress) };
 
     if (paymentMethod === PaymentMethod.RAZORPAY && process.env.PAYMENTS_ENABLED !== 'true') {
       throw new BadRequestException('Online payment is not available. Please use Cash on Delivery.');
@@ -249,6 +295,10 @@ export class OrdersService {
       });
 
       const savedOrder = await queryRunner.manager.save(order);
+
+      if (createOrderDto.saveAddress) {
+        await this.saveOrReuseAddress(queryRunner.manager, userId, shippingAddress, createOrderDto.addressType);
+      }
 
       for (const item of cart.items) {
         const lockedProduct = await queryRunner.manager

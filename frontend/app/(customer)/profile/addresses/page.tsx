@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn, unwrapApiData } from '@/lib/utils';
+import { formatSavedAddress } from '@/lib/address-format';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -158,7 +159,7 @@ export default function AddressesPage() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-600 leading-relaxed">{address.fullAddress}</p>
+                    <p className="text-xs text-gray-600 leading-relaxed">{formatSavedAddress(address.fullAddress)}</p>
                     {address.landmark && (
                       <p className="text-xs text-gray-400 mt-0.5">Near: {address.landmark}</p>
                     )}

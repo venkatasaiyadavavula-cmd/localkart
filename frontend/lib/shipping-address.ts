@@ -27,7 +27,7 @@ export function toShippingAddressPayload(
     address: data.address,
     city: data.city,
     state: data.state,
-    pincode: data.pincode,
+    pincode: data.pincode.trim(),
   };
 
   if (coords?.latitude != null) payload.latitude = coords.latitude;

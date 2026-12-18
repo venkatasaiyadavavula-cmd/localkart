@@ -6,6 +6,8 @@ import {
   ValidateNested,
   IsPhoneNumber,
   IsNotEmpty,
+  IsBoolean,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaymentMethod } from '../../../core/entities/order.entity';
@@ -49,6 +51,14 @@ export class CreateOrderDto {
   @ValidateNested()
   @Type(() => ShippingAddressDto)
   shippingAddress: ShippingAddressDto;
+
+  @IsBoolean()
+  @IsOptional()
+  saveAddress?: boolean;
+
+  @IsOptional()
+  @IsIn(['home', 'work', 'other'])
+  addressType?: string;
 
   @IsString()
   @IsOptional()

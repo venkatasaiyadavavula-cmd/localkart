@@ -24,6 +24,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/use-auth';
 import { useProfile } from '@/hooks/use-profile';
 import { unwrapApiData } from '@/lib/utils';
+import { formatSavedAddress } from '@/lib/address-format';
 
 import { API_URL as API } from '@/lib/api-config';
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('accessToken')}` });
@@ -82,7 +83,7 @@ function AddressCard({ addr, onDelete, onSetDefault }: {
             </span>
           )}
         </div>
-        <p className="text-sm text-gray-600 mt-0.5 leading-snug">{addr.fullAddress}</p>
+        <p className="text-sm text-gray-600 mt-0.5 leading-snug">{formatSavedAddress(addr.fullAddress)}</p>
         {addr.pincode && <p className="text-xs text-gray-400 mt-0.5">Pincode: {addr.pincode}</p>}
 
         <div className="flex items-center gap-2 mt-2.5">
