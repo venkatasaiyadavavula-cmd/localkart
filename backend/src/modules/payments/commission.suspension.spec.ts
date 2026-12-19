@@ -2,7 +2,7 @@ import { CommissionService } from './commission.service';
 import { CommissionBillStatus } from '../../core/entities/commission-bill.entity';
 import { OrderStatus, PaymentMethod } from '../../core/entities/order.entity';
 import { ShopStatus, ShopSuspensionReason } from '../../core/entities/shop.entity';
-import { COMMISSION_AUTO_SUSPEND_ENABLED, shouldAutoSuspendCommission } from './commission.constants';
+import { isCommissionAutoSuspendEnabled, shouldAutoSuspendCommission } from './commission.constants';
 import razorpayInstance from '../../config/razorpay.config';
 
 jest.mock('../../config/razorpay.config', () => ({ __esModule: true, default: { orders: { create: jest.fn() } } }));
@@ -24,9 +24,9 @@ function harness(shopOverrides: Record<string, unknown> = {}) {
 describe('commission suspension and reactivation', () => {
   afterEach(() => { delete process.env.COMMISSION_AUTO_SUSPEND_ENABLED; delete process.env.RAZORPAY_KEY_SECRET; jest.restoreAllMocks(); });
 
-  it('defaults the runtime flag off and only logs the would-suspend decision', async () => {
+  it('reads the flag at call time and logs-only when disabled, then suspends on a second run after enabling', async () => {
     delete process.env.COMMISSION_AUTO_SUSPEND_ENABLED;
-    expect(COMMISSION_AUTO_SUSPEND_ENABLED).toBe(false);
+    expect(isCommissionAutoSuspendEnabled()).toBe(false);
     expect(shouldAutoSuspendCommission(5)).toBe(false);
     const h = harness();
     const log = jest.spyOn((h.service as any).logger, 'log').mockImplementation();
@@ -36,12 +36,31 @@ describe('commission suspension and reactivation', () => {
     expect(h.audit.save).not.toHaveBeenCalled();
     await h.service.applyDailyFines(new Date('2026-12-22T18:35:00.000Z'));
     expect(h.bill.daysOverdue).toBe(5);
+
+    process.env.COMMISSION_AUTO_SUSPEND_ENABLED = ' TRUE ';
+    expect(isCommissionAutoSuspendEnabled()).toBe(true);
+    expect(shouldAutoSuspendCommission(5)).toBe(true);
+    await h.service.enforceCommissionSuspensions(dayFiveStart);
+    expect(h.shop.status).toBe(ShopStatus.SUSPENDED);
+    expect(h.audit.save).toHaveBeenCalledWith(expect.objectContaining({ action: 'suspended' }));
+  });
+
+  it('enables the runtime flag only for trimmed, case-insensitive true', () => {
+    for (const value of [undefined, '', 'false', 'yes', '1', 'true ' + 'x']) {
+      if (value === undefined) delete process.env.COMMISSION_AUTO_SUSPEND_ENABLED;
+      else process.env.COMMISSION_AUTO_SUSPEND_ENABLED = value;
+      expect(isCommissionAutoSuspendEnabled()).toBe(false);
+    }
+    process.env.COMMISSION_AUTO_SUSPEND_ENABLED = 'true';
+    expect(isCommissionAutoSuspendEnabled()).toBe(true);
+    process.env.COMMISSION_AUTO_SUSPEND_ENABLED = ' TRUE ';
+    expect(isCommissionAutoSuspendEnabled()).toBe(true);
   });
 
   it('suspends at the start of late day five and freezes fines afterwards', async () => {
     process.env.COMMISSION_AUTO_SUSPEND_ENABLED = 'true';
     expect(shouldAutoSuspendCommission(4)).toBe(false);
-    expect(shouldAutoSuspendCommission(5)).toBe(false); // process flag is read by the runtime suspension job
+    expect(shouldAutoSuspendCommission(5)).toBe(true);
     const h = harness();
     h.bill.fineAmount = 100;
     h.bill.daysOverdue = 4;
