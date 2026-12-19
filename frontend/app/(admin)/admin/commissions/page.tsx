@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CalendarClock, IndianRupee, RefreshCw, Wrench } from 'lucide-react';
+import { AlertTriangle, CalendarClock, IndianRupee, RefreshCw, Wrench, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -46,6 +46,7 @@ import {
 import { AdminPagination } from '@/components/admin/admin-pagination';
 import { formatPrice, formatDate } from '@/lib/utils';
 import type { AdminCommissionBill } from '@/types/api';
+import { whatsappReminderUrl } from '@/lib/commission-ui';
 
 const statusColors: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-800',
@@ -105,7 +106,7 @@ export default function AdminCommissionsPage() {
   const handleGenerateBills = async () => {
     try {
       await generateWeeklyBills();
-      toast.success('Weekly bills generated for the current Sat–Fri week');
+      toast.success('Weekly bills generated for the previous Friday–Thursday window');
       setConfirmGenerate(false);
     } catch {
       toast.error('Failed to generate weekly bills');
@@ -130,7 +131,7 @@ export default function AdminCommissionsPage() {
         <div>
           <h1 className="font-heading text-2xl font-bold text-foreground">Commission Billing</h1>
           <p className="text-muted-foreground">
-            Weekly Sat–Fri commission bills · Due Friday · ₹25/day fine from Saturday
+            Weekly Friday–Thursday commission bills · Generated Friday 12 AM · Due end of Friday · ₹25/day fine from Saturday
           </p>
         </div>
         <ErrorState onRetry={() => refetch()} />
@@ -144,7 +145,7 @@ export default function AdminCommissionsPage() {
         <div>
           <h1 className="font-heading text-2xl font-bold text-foreground">Commission Billing</h1>
           <p className="text-muted-foreground">
-            Weekly Sat–Fri commission bills · Due Friday · ₹25/day fine from Saturday
+            Weekly Friday–Thursday commission bills · Generated Friday 12 AM · Due end of Friday · ₹25/day fine from Saturday
           </p>
         </div>
 
@@ -181,7 +182,7 @@ export default function AdminCommissionsPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {isLoading ? (
-          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)
+          Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)
         ) : (
           <>
             <Card>
@@ -219,18 +220,76 @@ export default function AdminCommissionsPage() {
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
-                  Bills this week
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-2xl font-bold">
-                {summary?.billsGeneratedThisWeek ?? 0}
-              </CardContent>
+              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Bills this week</CardTitle></CardHeader>
+              <CardContent className="text-2xl font-bold">{summary?.billsGeneratedThisWeek ?? 0}</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Accrued, not billed</CardTitle></CardHeader>
+              <CardContent className="text-2xl font-bold">{formatPrice(summary?.totalAccruedCommission ?? 0)}</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Unpaid bills</CardTitle></CardHeader>
+              <CardContent className="text-2xl font-bold">{formatPrice(summary?.unpaidBillAmount ?? 0)}</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Overdue amount (before fines)</CardTitle></CardHeader>
+              <CardContent className="text-2xl font-bold">{formatPrice(summary?.overdueAmount ?? 0)}</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Overdue fines</CardTitle></CardHeader>
+              <CardContent className="text-2xl font-bold">{formatPrice(summary?.overdueFineAmount ?? 0)}</CardContent>
             </Card>
           </>
         )}
       </div>
+
+      <Card>
+        <CardHeader><CardTitle>Accrued commission by seller</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader><TableRow><TableHead>Shop</TableHead><TableHead>Seller</TableHead><TableHead>Phone</TableHead><TableHead className="text-right">Delivered orders</TableHead><TableHead className="text-right">Not billed</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {(summary?.accruedBySeller ?? []).length === 0 ? (
+                <TableRow><TableCell colSpan={5} className="h-20 text-center text-muted-foreground">No unbilled delivered-order commission.</TableCell></TableRow>
+              ) : summary?.accruedBySeller.map((seller) => (
+                <TableRow key={seller.shopId}>
+                  <TableCell className="font-medium">{seller.shopName}</TableCell>
+                  <TableCell>{seller.sellerName || '—'}</TableCell>
+                  <TableCell>{seller.sellerPhone || '—'}</TableCell>
+                  <TableCell className="text-right">{seller.orderCount}</TableCell>
+                  <TableCell className="text-right font-semibold">{formatPrice(seller.commissionAmount)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Overdue and at risk</CardTitle></CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader><TableRow><TableHead>Shop / seller</TableHead><TableHead>Phone</TableHead><TableHead>Week / due</TableHead><TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Fine</TableHead><TableHead className="text-right">Days late</TableHead><TableHead>Reminder</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {(summary?.atRiskBills ?? []).length === 0 ? (
+                <TableRow><TableCell colSpan={7} className="h-20 text-center text-muted-foreground">No unpaid bills are due today or overdue.</TableCell></TableRow>
+              ) : summary?.atRiskBills.map((bill) => (
+                <TableRow key={bill.id}>
+                  <TableCell><p className="font-medium">{bill.shopName}</p><p className="text-xs text-muted-foreground">{bill.sellerName}</p></TableCell>
+                  <TableCell>{bill.sellerPhone || '—'}</TableCell>
+                  <TableCell><p>{bill.weekLabel}</p><p className="text-xs text-muted-foreground">Due {formatDate(bill.billDate)}</p></TableCell>
+                  <TableCell className="text-right">{formatPrice(bill.amount)}</TableCell>
+                  <TableCell className="text-right">{formatPrice(bill.fineAmount)}</TableCell>
+                  <TableCell className="text-right">{bill.daysOverdue}</TableCell>
+                  <TableCell>
+                    {bill.sellerPhone ? <Button asChild size="sm" variant="outline"><a href={whatsappReminderUrl(bill)} target="_blank" rel="noreferrer"><MessageCircle className="mr-1 h-4 w-4" />Remind on WhatsApp</a></Button> : '—'}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <Tabs
@@ -393,8 +452,8 @@ export default function AdminCommissionsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Generate weekly bills?</AlertDialogTitle>
             <AlertDialogDescription>
-              This runs the same job as the Friday 10 PM cron: one bill per shop with delivered
-              orders in the current Sat–Fri week. Existing bills for this week are not duplicated.
+              This runs the same Friday 12 AM job: one bill per shop for delivered orders from the previous Friday
+              through Thursday. Existing bills for the window are not duplicated.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -7,6 +7,8 @@ import { apiClient } from '@/lib/api/client';
 import { ErrorState } from '@/components/ui/error-state';
 
 import type { WeeklyEarningsData } from '@/types/api';
+import { useCommissionAccrual } from '@/hooks/use-commission-accrual';
+import { accruedCommissionCardText } from '@/lib/commission-ui';
 
 interface WeekData {
   weekLabel:  string;
@@ -17,6 +19,7 @@ interface WeekData {
 }
 
 export default function EarningsPage() {
+  const { data: accrued } = useCommissionAccrual();
   const { data, isLoading, isError, refetch } = useQuery<WeeklyEarningsData>({
     queryKey: ['weekly-earnings'],
     queryFn: async () => {
@@ -57,6 +60,13 @@ export default function EarningsPage() {
         </h1>
         <p className="text-sm text-gray-400 mt-0.5">Weekly earnings are available here. WhatsApp summaries are only sent when enabled.</p>
       </div>
+
+      {accrued && (
+        <div className="rounded-2xl border border-indigo-100 bg-indigo-50 p-4" data-testid="commission-accrual-card">
+          <p className="text-sm font-bold text-indigo-950">{accruedCommissionCardText(accrued)}</p>
+          <p className="mt-1 text-xs text-indigo-800">This total uses the same not-yet-billed delivered orders as Commission.</p>
+        </div>
+      )}
 
       {/* This week summary */}
       <div

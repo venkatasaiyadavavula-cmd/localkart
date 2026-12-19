@@ -79,6 +79,35 @@ export interface AdminCommissionBill {
   paidAt?: string | null;
 }
 
+export interface CommissionAccrualData {
+  orderCount: number;
+  commissionAmount: number;
+  nextBillDate: string;
+}
+
+export interface AdminAccruedCommissionSeller {
+  shopId: string;
+  shopName: string;
+  sellerName: string;
+  sellerPhone: string;
+  orderCount: number;
+  commissionAmount: number;
+}
+
+export interface AdminAtRiskCommissionBill {
+  id: string;
+  shopId: string;
+  shopName: string;
+  sellerName: string;
+  sellerPhone: string;
+  billDate: string;
+  weekLabel: string;
+  amount: number;
+  fineAmount: number;
+  daysOverdue: number;
+  status: 'pending' | 'overdue';
+}
+
 export interface AdminCommissionSummary {
   totalOutstanding: number;
   overdueBillCount: number;
@@ -87,6 +116,12 @@ export interface AdminCommissionSummary {
   collectedThisMonth: number;
   billsGeneratedThisWeek: number;
   currentWeekEndingFriday: string;
+  accruedBySeller: AdminAccruedCommissionSeller[];
+  totalAccruedCommission: number;
+  unpaidBillAmount: number;
+  overdueAmount: number;
+  overdueFineAmount: number;
+  atRiskBills: AdminAtRiskCommissionBill[];
 }
 
 export interface Review {

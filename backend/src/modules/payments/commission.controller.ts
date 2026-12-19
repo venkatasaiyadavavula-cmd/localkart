@@ -29,6 +29,16 @@ export class CommissionController {
     return shop.id;
   }
 
+  // Seller: accrued delivered-order commission not yet linked to any bill.
+  @ReadThrottle()
+  @Get('my-accrued')
+  @Roles(UserRole.SELLER)
+  @UseGuards(RolesGuard)
+  async getMyAccruedCommission(@Request() req: any) {
+    const shopId = await this.resolveShopId(req.user);
+    return this.commissionService.getAccruedCommissionForShop(shopId);
+  }
+
   // Seller: get my bills
   @ReadThrottle()
   @Get('my-bills')
@@ -77,7 +87,7 @@ export class CommissionController {
     );
   }
 
-  // Admin: overdue shops
+  // Admin: at-risk bills include due-today pending bills and overdue bills.
   @ReadThrottle()
   @Get('admin/overdue')
   @Roles(UserRole.ADMIN)
@@ -154,6 +164,6 @@ export class CommissionController {
   @UseGuards(RolesGuard)
   async generateToday() {
     await this.commissionService.generateWeeklyBills();
-    return { success: true, message: 'Weekly commission bills generated for current Sat–Fri week' };
+    return { success: true, message: 'Weekly commission bills generated for the previous Friday–Thursday window' };
   }
 }
