@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { isWaitingForSeller, sellerRejectionMessage } from '@/lib/order-seller-reasons';
 
-export function CustomerOrderStatus({ status, reason, showMessage = true }: { status: string; reason?: string | null; showMessage?: boolean }) {
+export function CustomerOrderStatus({ status, reason, cancellationReason, showMessage = true }: { status: string; reason?: string | null; cancellationReason?: string | null; showMessage?: boolean }) {
   if (isWaitingForSeller(status)) return <p className="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Waiting for the seller to accept or reject your order.</p>;
   if (status === 'confirmed') return <p className="rounded-xl bg-blue-50 p-3 text-sm font-semibold text-blue-900">The seller accepted your order.</p>;
   if (status === 'processing' || status === 'ready_for_pickup') return <p className="rounded-xl bg-violet-50 p-3 text-sm font-semibold text-violet-900">Your order is being prepared.</p>;
-  if (status === 'cancelled') return <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{reason === 'SELLER_NO_RESPONSE' ? 'The seller did not respond in time. This order was cancelled.' : 'This order was cancelled.'}</p>;
+  if (status === 'cancelled') return <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{cancellationReason || (reason === 'SELLER_NO_RESPONSE' ? 'The seller did not respond in time. This order was cancelled.' : 'This order was cancelled.')}</p>;
   if (status === 'rejected') return <div className="space-y-2 rounded-xl bg-red-50 p-3">{showMessage && <p className="text-sm font-semibold text-red-800">{sellerRejectionMessage(reason)}</p>}<Button asChild variant="outline"><Link href="/browse">Browse similar products</Link></Button></div>;
   if (status === 'cancelled' && reason === 'SELLER_NO_RESPONSE') return <div className="space-y-2 rounded-xl bg-red-50 p-3">{showMessage && <p className="text-sm font-semibold text-red-800">Seller did not respond in time.</p>}<Button asChild variant="outline"><Link href="/browse">Browse similar products</Link></Button></div>;
   return null;

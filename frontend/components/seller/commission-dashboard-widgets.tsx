@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, CalendarClock, IndianRupee } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
@@ -9,6 +10,7 @@ import { formatCalendarDateWeekday } from '@/lib/utils/date';
 import { useCommissionAccrual } from '@/hooks/use-commission-accrual';
 import { accruedCommissionCardText, outstandingCommissionBanner, type CommissionUiBill } from '@/lib/commission-ui';
 import { CommissionNoticePopup } from './commission-notice-popup';
+import { preSuspensionWarningKey } from '@/lib/suspension-ui';
 import type { CommissionBillsData } from '@/types/api';
 
 export function CommissionDashboardWidgets() {
@@ -23,11 +25,36 @@ export function CommissionDashboardWidgets() {
     refetchInterval: 10_000,
   });
   const banner = outstandingCommissionBanner((billsData?.bills ?? []) as CommissionUiBill[]);
+  const { data: suspensionStatus } = useQuery<{ enabled: boolean; willSuspendInDays: number | null }>({
+    queryKey: ['commission-suspension-status'],
+    queryFn: async () => { const { data } = await apiClient.get('/commission/my-suspension-status'); return unwrapApiData(data); },
+    refetchInterval: 15_000,
+  });
+  const [warningOpen, setWarningOpen] = useState(false);
+  useEffect(() => {
+    const days = suspensionStatus?.willSuspendInDays;
+    if (!suspensionStatus?.enabled || !days || days < 1) { setWarningOpen(false); return; }
+    const key = preSuspensionWarningKey(days);
+    if (sessionStorage.getItem(key)) { setWarningOpen(false); return; }
+    sessionStorage.setItem(key, 'shown');
+    setWarningOpen(true);
+  }, [suspensionStatus?.enabled, suspensionStatus?.willSuspendInDays]);
 
   return (
     <>
       <CommissionNoticePopup />
       <div className="space-y-3">
+        {suspensionStatus?.enabled && suspensionStatus.willSuspendInDays != null && (
+          <section role="status" data-testid="commission-pre-suspension-banner" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4">
+            <p className="text-sm font-semibold text-red-950">Your shop will be suspended in {suspensionStatus.willSuspendInDays} days if the bill is not paid</p>
+            <Link href="/dashboard/commission" className="rounded-xl bg-red-800 px-4 py-2 text-sm font-bold text-white">Pay now</Link>
+          </section>
+        )}
+        {warningOpen && suspensionStatus?.willSuspendInDays != null && (
+          <div role="dialog" aria-modal="true" aria-label="Shop suspension warning" className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"><p className="font-bold">Commission bill payment reminder</p><p className="mt-3 text-sm">Your shop will be suspended in {suspensionStatus.willSuspendInDays} days if the bill is not paid</p><div className="mt-4 flex gap-2"><Link href="/dashboard/commission" className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">Pay now</Link><button onClick={() => setWarningOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Dismiss</button></div></div>
+          </div>
+        )}
         {banner && (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4" role="status" data-testid="commission-unpaid-banner">
             <div className="flex flex-wrap items-center justify-between gap-3">

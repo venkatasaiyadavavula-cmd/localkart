@@ -21,6 +21,11 @@ export enum ShopStatus {
   SUSPENDED = 'suspended',
 }
 
+export enum ShopSuspensionReason {
+  COMMISSION_OVERDUE = 'commission_overdue',
+  ADMIN = 'admin',
+}
+
 export enum ManualOverride {
   NONE = 'none',
   FORCE_OPEN = 'force_open',
@@ -85,6 +90,12 @@ export class Shop {
 
   @Column({ type: 'enum', enum: ShopStatus, default: ShopStatus.PENDING })
   status: ShopStatus;
+
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  suspensionReason: ShopSuspensionReason | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  suspendedAt: Date | null;
 
   @Column({ default: 0 })
   totalProducts: number;

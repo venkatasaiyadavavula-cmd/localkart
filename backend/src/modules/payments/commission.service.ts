@@ -5,8 +5,10 @@ import { Cron } from '@nestjs/schedule';
 import { CommissionBill, CommissionBillStatus } from '../../core/entities/commission-bill.entity';
 import { VideoUploadCharge } from '../../core/entities/video-upload-charge.entity';
 import { AdCampaignCharge } from '../../core/entities/ad-campaign-charge.entity';
-import { Order, OrderStatus, PaymentStatus } from '../../core/entities/order.entity';
-import { Shop, ShopStatus } from '../../core/entities/shop.entity';
+import { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../core/entities/order.entity';
+import { Product } from '../../core/entities/product.entity';
+import { Shop, ShopStatus, ShopSuspensionReason } from '../../core/entities/shop.entity';
+import { ShopSuspensionAudit } from '../../core/entities/shop-suspension-audit.entity';
 import { WhatsappService } from '../notifications/whatsapp.service';
 import razorpayInstance from '../../config/razorpay.config';
 import {
@@ -22,7 +24,7 @@ import { razorpayReceipt } from './razorpay-receipt.util';
 import { commissionBillTotalDue } from './commission-bill-total.util';
 import {
   COMMISSION_TIME_ZONE, WEEKLY_BILL_CRON, DAILY_COMMISSION_MAINTENANCE_CRON,
-  FINE_PER_DAY,
+  FINE_PER_DAY, SUSPEND_AFTER_OVERDUE_DAYS,
 } from './commission.constants';
 import {
   getBillingWindowForBillDate, getMostRecentFriday, getBillDateForDeliveredAt, addIstCalendarDays, getCurrentBillingWindow,
@@ -69,6 +71,20 @@ export class CommissionService {
     };
   }
 
+  async getSuspensionStatusForShop(shopId: string, now = new Date()) {
+    const shop = await this.shopRepo.findOne({ where: { id: shopId } });
+    const bills = await this.billRepo.find({ where: { shopId, status: In([CommissionBillStatus.PENDING, CommissionBillStatus.OVERDUE]) } });
+    const candidates = bills.map((bill) => ({ bill, daysLate: daysOverdueFromFridayDue(bill.billDate, now) }))
+      .filter(({ daysLate }) => daysLate >= 1 && daysLate <= 4)
+      .sort((a, b) => b.daysLate - a.daysLate);
+    return {
+      enabled: process.env.COMMISSION_AUTO_SUSPEND_ENABLED?.trim().toLowerCase() === 'true',
+      suspended: shop?.status === ShopStatus.SUSPENDED,
+      suspensionReason: shop?.suspensionReason ?? null,
+      willSuspendInDays: candidates.length ? 5 - candidates[0].daysLate : null,
+    };
+  }
+
   async getAccruedCommissionForShop(shopId: string) {
     return {
       ...this.summarizeAccruedOrders(await this.findUnbilledDeliveredOrders(shopId)),
@@ -77,13 +93,20 @@ export class CommissionService {
   }
 
   async getAdminAccruedCommissionBySeller() {
-    const orders = await this.findUnbilledDeliveredOrders(undefined, undefined, this.orderRepo, true);
-    const grouped = new Map<string, { shopId: string; shopName: string; sellerName: string; sellerPhone: string; orderCount: number; commissionAmount: number }>();
+    const [orders, shops] = await Promise.all([
+      this.findUnbilledDeliveredOrders(undefined, undefined, this.orderRepo, true),
+      this.shopRepo.find({ relations: ['owner'] }),
+    ]);
+    const grouped = new Map<string, { shopId: string; shopName: string; sellerName: string; sellerPhone: string; shopStatus: ShopStatus; suspensionReason: ShopSuspensionReason | null; orderCount: number; commissionAmount: number }>();
+    for (const shop of shops) grouped.set(shop.id, {
+      shopId: shop.id, shopName: shop.name, sellerName: shop.owner?.name ?? '', sellerPhone: shop.owner?.phone ?? '',
+      shopStatus: shop.status, suspensionReason: shop.suspensionReason ?? null, orderCount: 0, commissionAmount: 0,
+    });
     for (const order of orders) {
       if (!order.shop) continue;
       const row = grouped.get(order.shopId) ?? {
         shopId: order.shopId, shopName: order.shop.name, sellerName: order.shop.owner?.name ?? '',
-        sellerPhone: order.shop.owner?.phone ?? '', orderCount: 0, commissionAmount: 0,
+        sellerPhone: order.shop.owner?.phone ?? '', shopStatus: order.shop.status, suspensionReason: order.shop.suspensionReason ?? null, orderCount: 0, commissionAmount: 0,
       };
       row.orderCount += 1;
       row.commissionAmount += Number(order.commissionAmount || 0);
@@ -125,14 +148,39 @@ export class CommissionService {
   /** @deprecated Kept for the existing admin trigger; computes a weekly bill only. */
   async generateDailyBills() { return this.generateWeeklyBills(); }
 
-  // Daily catch-up makes deterministic fines and suspensions recover after a missed run/restart.
-  @Cron(DAILY_COMMISSION_MAINTENANCE_CRON, { timeZone: COMMISSION_TIME_ZONE })
-  async applyDailyFines() {
+  // Suspension starts at midnight IST on late day five; this separate job preserves the existing fines cron.
+  @Cron('0 0 * * *', { timeZone: COMMISSION_TIME_ZONE })
+  async enforceCommissionSuspensions(now = new Date()) {
     const unpaidBills = await this.billRepo.find({
       where: [{ status: CommissionBillStatus.PENDING }, { status: CommissionBillStatus.OVERDUE }],
+      relations: ['shop'],
+    });
+    const shopDaysLate = new Map<string, { shop: Shop; daysLate: number }>();
+    for (const bill of unpaidBills) {
+      const daysLate = daysOverdueFromFridayDue(bill.billDate, now);
+      const shop = bill.shop ?? await this.shopRepo.findOne({ where: { id: bill.shopId } });
+      if (!shop || daysLate <= SUSPEND_AFTER_OVERDUE_DAYS || shop.status !== ShopStatus.APPROVED) continue;
+      const current = shopDaysLate.get(shop.id);
+      if (!current || current.daysLate < daysLate) shopDaysLate.set(shop.id, { shop, daysLate });
+    }
+    const enabled = process.env.COMMISSION_AUTO_SUSPEND_ENABLED?.trim().toLowerCase() === 'true';
+    for (const { shop, daysLate } of shopDaysLate.values()) {
+      if (!enabled) this.logger.log(`COMMISSION_AUTO_SUSPEND_ENABLED=false; shop ${shop.id} (${shop.name}) would be suspended for overdue commission (${daysLate} days late).`);
+      else if (enabled && daysLate > SUSPEND_AFTER_OVERDUE_DAYS) await this.suspendShopForCommission(shop, null, now);
+    }
+  }
+
+  // Daily fine calculation stays on the PR #126 schedule; a commission-suspended shop's amount is frozen.
+  @Cron(DAILY_COMMISSION_MAINTENANCE_CRON, { timeZone: COMMISSION_TIME_ZONE })
+  async applyDailyFines(now = new Date()) {
+    const unpaidBills = await this.billRepo.find({
+      where: [{ status: CommissionBillStatus.PENDING }, { status: CommissionBillStatus.OVERDUE }],
+      relations: ['shop'],
     });
     for (const bill of unpaidBills) {
-      const daysLate = daysOverdueFromFridayDue(bill.billDate);
+      const shop = bill.shop ?? await this.shopRepo.findOne({ where: { id: bill.shopId } });
+      if (shop?.status === ShopStatus.SUSPENDED) continue;
+      const daysLate = daysOverdueFromFridayDue(bill.billDate, now);
       bill.daysOverdue = daysLate;
       bill.fineAmount = daysLate * FINE_PER_DAY;
       bill.status = daysLate > 0 ? CommissionBillStatus.OVERDUE : CommissionBillStatus.PENDING;
@@ -404,6 +452,9 @@ export class CommissionService {
       return { success: true, message: 'Commission payment already confirmed' };
     }
 
+    if (!bill.razorpayOrderId || bill.razorpayOrderId !== razorpayOrderId) {
+      throw new BadRequestException('Payment order does not match this commission bill');
+    }
     const crypto = require('crypto');
     const expectedSig = crypto
       .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!)
@@ -415,7 +466,7 @@ export class CommissionService {
     }
 
     await this.billRepo.update(
-      { id: billId, shopId },
+      { id: billId, shopId, status: In([CommissionBillStatus.PENDING, CommissionBillStatus.OVERDUE]) },
       {
         status: CommissionBillStatus.PAID,
         razorpayPaymentId,
@@ -424,7 +475,7 @@ export class CommissionService {
         daysOverdue: 0,
       },
     );
-
+    await this.reactivateCommissionSuspensionIfPaid(shopId);
     return { success: true, message: 'Commission payment confirmed' };
   }
 
@@ -432,6 +483,7 @@ export class CommissionService {
   async getShopBills(shopId: string, page = 1, limit = 30) {
     const [bills, total] = await this.billRepo.findAndCount({
       where: { shopId },
+      relations: ['shop'],
       order: { billDate: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
@@ -462,9 +514,7 @@ export class CommissionService {
       order: { billDate: 'ASC', daysOverdue: 'DESC' },
     });
     return bills.map((bill) => {
-      const daysOverdue = Math.max(Number(bill.daysOverdue || 0), daysOverdueFromFridayDue(bill.billDate));
-      const fineAmount = Math.max(Number(bill.fineAmount || 0), daysOverdue * FINE_PER_DAY);
-      const amount = Number(bill.commissionAmount || 0) + Number(bill.videoUploadFees || 0) + Number(bill.adCampaignFees || 0) + fineAmount;
+      const enriched = this.enrichBill(bill);
       return {
         id: bill.id,
         shopId: bill.shopId,
@@ -473,10 +523,10 @@ export class CommissionService {
         sellerPhone: bill.shop?.owner?.phone ?? '',
         billDate: bill.billDate,
         weekLabel: bill.weekStartDate ? formatWeekLabel(bill.weekStartDate, bill.billDate) : bill.billDate,
-        amount,
-        fineAmount,
-        daysOverdue,
-        status: daysOverdue > 0 ? CommissionBillStatus.OVERDUE : bill.status,
+        amount: enriched.totalDue,
+        fineAmount: enriched.fineAmount,
+        daysOverdue: enriched.daysOverdue,
+        status: enriched.status,
       };
     });
   }
@@ -570,13 +620,14 @@ export class CommissionService {
     const billsGeneratedThisWeek = await this.billRepo.count({
       where: { billDate: weekEndingFriday },
     });
-    const [accruedBySeller, unpaidBills, atRiskBills] = await Promise.all([
+    const [accruedBySeller, unpaidBills, atRiskBills, suspensionAudit] = await Promise.all([
       this.getAdminAccruedCommissionBySeller(),
       this.billRepo.find({ where: [
         { status: CommissionBillStatus.PENDING },
         { status: CommissionBillStatus.OVERDUE },
-      ] }),
+      ], relations: ['shop'] }),
       this.getAtRiskCommissionBills(),
+      this.dataSource.getRepository(ShopSuspensionAudit).find({ order: { createdAt: 'DESC' }, take: 20 }),
     ]);
     const totalAccruedCommission = Number(accruedBySeller.reduce((sum, row) => sum + row.commissionAmount, 0).toFixed(2));
     const liveUnpaidBills = unpaidBills.map((bill) => this.enrichBill(bill));
@@ -599,6 +650,7 @@ export class CommissionService {
       overdueAmount,
       overdueFineAmount,
       atRiskBills,
+      suspensionAudit,
     };
   }
 
@@ -624,8 +676,96 @@ export class CommissionService {
     };
   }
 
+  async manualSuspendShop(shopId: string, adminId: string) {
+    const shop = await this.shopRepo.findOne({ where: { id: shopId } });
+    if (!shop) throw new NotFoundException('Shop not found');
+    await this.setSuspension(shop, ShopSuspensionReason.ADMIN, adminId);
+    return { success: true, shopId };
+  }
+
+  async manualReactivateShop(shopId: string, adminId: string) {
+    const shop = await this.shopRepo.findOne({ where: { id: shopId } });
+    if (!shop) throw new NotFoundException('Shop not found');
+    if (shop.status !== ShopStatus.SUSPENDED) throw new BadRequestException('Only suspended shops can be reactivated');
+    const reason = shop.suspensionReason ?? ShopSuspensionReason.ADMIN;
+    shop.status = ShopStatus.APPROVED;
+    shop.suspensionReason = null;
+    shop.suspendedAt = null;
+    await this.shopRepo.save(shop);
+    await this.recordSuspensionAudit(shop.id, adminId, reason, 'reactivated');
+    return { success: true, shopId };
+  }
+
+  private async suspendShopForCommission(shop: Shop, adminId: string | null, suspendedAt = new Date()) {
+    if (shop.status !== ShopStatus.APPROVED) return false;
+    await this.setSuspension(shop, ShopSuspensionReason.COMMISSION_OVERDUE, adminId, suspendedAt);
+    return true;
+  }
+
+  private async setSuspension(shop: Shop, reason: ShopSuspensionReason, adminId: string | null, suspendedAt = new Date()) {
+    shop.status = ShopStatus.SUSPENDED;
+    shop.suspensionReason = reason;
+    shop.suspendedAt = suspendedAt;
+    await this.shopRepo.save(shop);
+    await this.recordSuspensionAudit(shop.id, adminId, reason, 'suspended');
+    await this.cancelWaitingOrdersForSuspendedShop(shop.id);
+  }
+
+  private async recordSuspensionAudit(shopId: string, adminId: string | null, reason: ShopSuspensionReason, action: 'suspended' | 'reactivated') {
+    await this.dataSource.getRepository(ShopSuspensionAudit).save({ shopId, adminId, reason, action });
+  }
+
+  private async cancelWaitingOrdersForSuspendedShop(shopId: string) {
+    const waiting = await this.orderRepo.find({ where: { shopId, status: In([OrderStatus.WAITING_FOR_SELLER, OrderStatus.PENDING_OTP]) }, relations: ['items'] });
+    for (const order of waiting) {
+      await this.dataSource.transaction(async (manager) => {
+        const repo = manager.getRepository(Order);
+        const locked = await repo.findOne({ where: { id: order.id }, relations: ['items'], lock: { mode: 'pessimistic_write' } });
+        if (!locked || ![OrderStatus.WAITING_FOR_SELLER, OrderStatus.PENDING_OTP].includes(locked.status)) return;
+        locked.status = OrderStatus.CANCELLED;
+        locked.cancellationReason = 'This shop is temporarily unavailable';
+        locked.cancelledAt = new Date();
+        if (!locked.stockRestoredAt) {
+          if (locked.stockReservedAt || locked.paymentMethod === PaymentMethod.COD) {
+            for (const item of locked.items ?? []) await manager.increment(Product, { id: item.productId }, 'stock', item.quantity);
+          }
+          locked.stockRestoredAt = new Date();
+        }
+        await repo.save(locked);
+      });
+    }
+  }
+
+  private async reactivateCommissionSuspensionIfPaid(shopId: string, adminId: string | null = null) {
+    const overdue = await this.billRepo.count({ where: [
+      { shopId, status: CommissionBillStatus.OVERDUE },
+      { shopId, status: CommissionBillStatus.PENDING, billDate: LessThan(toIstDateString()) },
+    ] });
+    if (overdue > 0) return false;
+    const shop = await this.shopRepo.findOne({ where: { id: shopId } });
+    if (!shop || shop.status !== ShopStatus.SUSPENDED || shop.suspensionReason !== ShopSuspensionReason.COMMISSION_OVERDUE) return false;
+    shop.status = ShopStatus.APPROVED;
+    shop.suspensionReason = null;
+    shop.suspendedAt = null;
+    await this.shopRepo.save(shop);
+    await this.recordSuspensionAudit(shop.id, adminId, ShopSuspensionReason.COMMISSION_OVERDUE, 'reactivated');
+    return true;
+  }
+
+  async handleCommissionWebhookPayment(payment: { id: string; order_id: string }) {
+    const bill = await this.billRepo.findOne({ where: { razorpayOrderId: payment.order_id } });
+    if (!bill) return false;
+    if (bill.status !== CommissionBillStatus.PAID) {
+      await this.billRepo.update({ id: bill.id, status: In([CommissionBillStatus.PENDING, CommissionBillStatus.OVERDUE]) }, {
+        status: CommissionBillStatus.PAID, razorpayPaymentId: payment.id, paidAt: new Date(), fineAmount: 0, daysOverdue: 0,
+      });
+    }
+    await this.reactivateCommissionSuspensionIfPaid(bill.shopId);
+    return true;
+  }
+
   // ─── Admin: manual mark paid ──────────────────────────────────
-  async markBillPaidAdmin(billId: string, paymentRef?: string, note?: string) {
+  async markBillPaidAdmin(billId: string, paymentRef?: string, note?: string, adminId: string | null = null) {
     const bill = await this.billRepo.findOne({
       where: { id: billId },
       relations: ['shop'],
@@ -637,7 +777,7 @@ export class CommissionService {
       throw new BadRequestException('Bill is already paid');
     }
 
-    await this.billRepo.update(billId, {
+    await this.billRepo.update({ id: billId, status: In([CommissionBillStatus.PENDING, CommissionBillStatus.OVERDUE]) }, {
       status: CommissionBillStatus.PAID,
       paidAt: new Date(),
       fineAmount: 0,
@@ -645,6 +785,7 @@ export class CommissionService {
       adminPaymentRef: paymentRef?.trim() || null,
       adminNote: note?.trim() || null,
     });
+    await this.reactivateCommissionSuspensionIfPaid(bill.shopId, adminId);
 
     const updated = await this.billRepo.findOne({
       where: { id: billId },
@@ -669,8 +810,9 @@ export class CommissionService {
     const videoUploadFees = Number(bill.videoUploadFees ?? 0);
     const adCampaignFees = Number(bill.adCampaignFees ?? 0);
     const isPaid = bill.status === CommissionBillStatus.PAID;
-    const daysOverdue = isPaid ? 0 : Math.max(Number(bill.daysOverdue || 0), daysOverdueFromFridayDue(bill.billDate));
-    const fineAmount = isPaid ? 0 : Math.max(storedFineAmount, daysOverdue * FINE_PER_DAY);
+    const isSuspended = bill.shop?.status === ShopStatus.SUSPENDED;
+    const daysOverdue = isPaid ? 0 : isSuspended ? Number(bill.daysOverdue || 0) : Math.max(Number(bill.daysOverdue || 0), daysOverdueFromFridayDue(bill.billDate));
+    const fineAmount = isPaid ? 0 : isSuspended ? storedFineAmount : Math.max(storedFineAmount, daysOverdue * FINE_PER_DAY);
     const status = isPaid ? CommissionBillStatus.PAID : daysOverdue > 0 ? CommissionBillStatus.OVERDUE : bill.status;
 
     return {

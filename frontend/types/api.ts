@@ -90,6 +90,8 @@ export interface AdminAccruedCommissionSeller {
   shopName: string;
   sellerName: string;
   sellerPhone: string;
+  shopStatus: string;
+  suspensionReason: string | null;
   orderCount: number;
   commissionAmount: number;
 }
@@ -108,6 +110,15 @@ export interface AdminAtRiskCommissionBill {
   status: 'pending' | 'overdue';
 }
 
+export interface ShopSuspensionAuditRow {
+  id: string;
+  shopId: string;
+  adminId: string | null;
+  reason: string;
+  action: 'suspended' | 'reactivated';
+  createdAt: string;
+}
+
 export interface AdminCommissionSummary {
   totalOutstanding: number;
   overdueBillCount: number;
@@ -122,6 +133,7 @@ export interface AdminCommissionSummary {
   overdueAmount: number;
   overdueFineAmount: number;
   atRiskBills: AdminAtRiskCommissionBill[];
+  suspensionAudit: ShopSuspensionAuditRow[];
 }
 
 export interface Review {
@@ -190,6 +202,7 @@ export interface CommissionBillsData {
     orderCount: number;
     totalOrderValue: number;
     commissionAmount: number;
+    totalDue?: number;
     videoUploadFees?: number;
     adCampaignFees?: number;
     fineAmount: number;

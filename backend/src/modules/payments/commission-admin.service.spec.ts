@@ -40,7 +40,7 @@ describe('CommissionService admin billing', () => {
     count: jest.Mock;
     createQueryBuilder: jest.Mock;
   };
-  let shopRepo: { findOne: jest.Mock };
+  let shopRepo: { findOne: jest.Mock; find: jest.Mock };
   let orderRepo: { find: jest.Mock };
   let service: CommissionService;
 
@@ -53,13 +53,13 @@ describe('CommissionService admin billing', () => {
       count: jest.fn(),
       createQueryBuilder: jest.fn(),
     };
-    shopRepo = { findOne: jest.fn() };
+    shopRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]) };
     orderRepo = { find: jest.fn().mockResolvedValue([]) };
     service = new CommissionService(
       billRepo as any,
       orderRepo as any,
       shopRepo as any,
-      {} as any,
+      { getRepository: jest.fn(() => ({ find: jest.fn().mockResolvedValue([]) })) } as any,
       { sendCommissionReminder: jest.fn() } as any,
     );
   });
@@ -153,7 +153,7 @@ describe('CommissionService admin billing', () => {
       const result = await service.markBillPaidAdmin('bill-1', 'UPI-123', 'Paid via phone');
 
       expect(billRepo.update).toHaveBeenCalledWith(
-        'bill-1',
+        expect.objectContaining({ id: 'bill-1', status: expect.objectContaining({ _type: 'in' }) }),
         expect.objectContaining({
           status: CommissionBillStatus.PAID,
           fineAmount: 0,

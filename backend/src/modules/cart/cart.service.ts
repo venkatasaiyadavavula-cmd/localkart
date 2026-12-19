@@ -4,10 +4,11 @@ import { Repository, In } from 'typeorm';
 import { Redis } from 'ioredis';
 import { InjectRedis } from '@nestjs-modules/ioredis';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
-import { Shop, ShopStatus } from '../../core/entities/shop.entity';
+import { Shop } from '../../core/entities/shop.entity';
 import { User, UserRole } from '../../core/entities/user.entity';
 import { AddToCartDto, UpdateCartItemDto, CartItem } from './dto/cart-item.dto';
 import { isShopCurrentlyOpen } from '../../core/utils/shop-hours.util';
+import { isShopOrderableAndVisible } from '../../core/utils/shop-availability.util';
 
 @Injectable()
 export class CartService {
@@ -34,7 +35,15 @@ export class CartService {
     if (!cartData) {
       return { items: [], totalAmount: 0, totalItems: 0 };
     }
-    const items: CartItem[] = JSON.parse(cartData);
+    const storedItems: CartItem[] = JSON.parse(cartData);
+    const products = storedItems.length ? await this.productRepository.find({
+      where: { id: In(storedItems.map((item) => item.productId)) },
+      relations: ['shop'],
+    }) : [];
+    const items = storedItems.map((item) => {
+      const product = products.find((row) => row.id === item.productId);
+      return { ...item, shopOrderableAndVisible: !!product && isShopOrderableAndVisible(product.shop) };
+    });
     const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
     return { items, totalAmount, totalItems };
@@ -65,7 +74,7 @@ export class CartService {
     }
 
     // Validate shop is approved
-    if (product.shop.status !== ShopStatus.APPROVED) {
+    if (!isShopOrderableAndVisible(product.shop)) {
       throw new BadRequestException('Shop is not currently accepting orders');
     }
 
@@ -192,7 +201,7 @@ export class CartService {
       if (product.stock < item.quantity) {
         throw new BadRequestException(`Only ${product.stock} of ${item.name} available`);
       }
-      if (product.shop.status !== ShopStatus.APPROVED) {
+      if (!isShopOrderableAndVisible(product.shop)) {
         throw new BadRequestException(`Shop for ${item.name} is not accepting orders`);
       }
       if (!isShopCurrentlyOpen(product.shop)) {

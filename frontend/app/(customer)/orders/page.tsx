@@ -152,7 +152,7 @@ export default function OrdersPage() {
             >
               <Card className="overflow-hidden transition-shadow hover:shadow-soft">
                 <CardContent className="p-0">
-                  <div className="space-y-2 px-4 pt-2"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} />{order.status === 'out_for_delivery' && <DeliveryCode code={order.deliveryOtp} />}</div>
+                  <div className="space-y-2 px-4 pt-2"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} cancellationReason={order.cancellationReason} />{order.status === 'out_for_delivery' && <DeliveryCode code={order.deliveryOtp} />}</div>
                   <Link href={`/orders/${order.id}`}>
                     <div className="border-b bg-muted/30 px-4 py-3">
                       <div className="flex items-center justify-between">

@@ -20,6 +20,7 @@ import {
   createDefaultOperatingHours,
   enrichShopWithHoursStatus,
 } from '../../core/utils/shop-hours.util';
+import { isShopOrderableAndVisible, shopOrderableAndVisibleWhere } from '../../core/utils/shop-availability.util';
 import type { OperatingHours } from '../../core/types/shop-hours.types';
 import { shopUpdateRequiresReapproval } from './shop-reapproval.util';
 
@@ -54,10 +55,10 @@ export class SellerService {
 
   async getShopBySlug(slug: string) {
     const shop = await this.shopRepository.findOne({
-      where: { slug, status: ShopStatus.APPROVED },
+      where: { slug, ...shopOrderableAndVisibleWhere() },
     });
 
-    if (!shop) {
+    if (!shop || !isShopOrderableAndVisible(shop)) {
       throw new NotFoundException('Shop not found');
     }
 
@@ -66,10 +67,10 @@ export class SellerService {
 
   async getShopById(id: string) {
     const shop = await this.shopRepository.findOne({
-      where: { id, status: ShopStatus.APPROVED },
+      where: { id, ...shopOrderableAndVisibleWhere() },
     });
 
-    if (!shop) {
+    if (!shop || !isShopOrderableAndVisible(shop)) {
       throw new NotFoundException('Shop not found');
     }
 

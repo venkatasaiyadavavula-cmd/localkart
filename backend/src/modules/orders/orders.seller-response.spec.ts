@@ -27,7 +27,7 @@ const waiting = (overrides: Partial<Order> = {}): Order => ({
   sellerResponseDeadline: new Date(Date.now() + 20 * 60 * 1000), stockReservedAt: NOW, stockRestoredAt: null,
   sellerReasonCode: null, deliveryOtp: null, createdAt: NOW, totalAmount: 100,
   items: [{ id: 'item-1', orderId: ORDER_ID, productId: PRODUCT_ID, productName: 'Rice', quantity: 2 } as OrderItem],
-  shop: { id: SHOP_ID, ownerId: SELLER_ID, name: 'Shop', contactPhone: '+919876543210' } as Shop,
+  shop: { id: SHOP_ID, ownerId: SELLER_ID, name: 'Shop', status: ShopStatus.APPROVED, contactPhone: '+919876543210' } as Shop,
   customer: { id: CUSTOMER_ID, name: 'Customer', phone: '+919876543210', email: 'customer@example.test', password: 'private' } as User,
   ...overrides,
 } as Order);

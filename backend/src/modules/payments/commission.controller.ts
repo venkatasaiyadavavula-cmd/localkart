@@ -29,6 +29,15 @@ export class CommissionController {
     return shop.id;
   }
 
+  @ReadThrottle()
+  @Get('my-suspension-status')
+  @Roles(UserRole.SELLER)
+  @UseGuards(RolesGuard)
+  async getMySuspensionStatus(@Request() req: any) {
+    const shopId = await this.resolveShopId(req.user);
+    return this.commissionService.getSuspensionStatusForShop(shopId);
+  }
+
   // Seller: accrued delivered-order commission not yet linked to any bill.
   @ReadThrottle()
   @Get('my-accrued')
@@ -139,15 +148,30 @@ export class CommissionController {
     return this.commissionService.getAdminShopBills(shopId, +page, +limit);
   }
 
+  @Post('admin/shops/:shopId/suspend')
+  @Roles(UserRole.ADMIN)
+  @UseGuards(RolesGuard)
+  async suspendShop(@Request() req: any, @Param('shopId') shopId: string) {
+    return this.commissionService.manualSuspendShop(shopId, req.user.id);
+  }
+
+  @Post('admin/shops/:shopId/reactivate')
+  @Roles(UserRole.ADMIN)
+  @UseGuards(RolesGuard)
+  async reactivateShop(@Request() req: any, @Param('shopId') shopId: string) {
+    return this.commissionService.manualReactivateShop(shopId, req.user.id);
+  }
+
   // Admin: manually mark bill paid
   @Post('admin/bills/:billId/mark-paid')
   @Roles(UserRole.ADMIN)
   @UseGuards(RolesGuard)
   async markBillPaid(
+    @Request() req: any,
     @Param('billId') billId: string,
     @Body() body: { paymentRef?: string; note?: string },
   ) {
-    return this.commissionService.markBillPaidAdmin(billId, body.paymentRef, body.note);
+    return this.commissionService.markBillPaidAdmin(billId, body.paymentRef, body.note, req.user.id);
   }
 
   // Admin: trigger overdue fines job

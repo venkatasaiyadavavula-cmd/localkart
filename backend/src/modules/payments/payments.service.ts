@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan, IsNull } from 'typeorm';
@@ -16,6 +17,7 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
 import { RAZORPAY_ORDER_TTL_MS } from './payments.config';
 import { razorpayReceipt } from './razorpay-receipt.util';
+import { CommissionService } from './commission.service';
 
 @Injectable()
 export class PaymentsService {
@@ -27,6 +29,7 @@ export class PaymentsService {
     @InjectRepository(Transaction)
     private readonly transactionRepository: Repository<Transaction>,
     private readonly ordersService: OrdersService,
+    @Optional() private readonly commissionService?: CommissionService,
   ) {}
 
   async createRazorpayOrder(userId: string, createPaymentDto: CreatePaymentDto) {
@@ -203,6 +206,7 @@ export class PaymentsService {
   }
 
   private async handlePaymentCaptured(payment: any) {
+    if (await this.commissionService?.handleCommissionWebhookPayment(payment)) return;
     const razorpayPaymentId = payment.id;
     const razorpayOrderId = payment.order_id;
 

@@ -137,13 +137,13 @@ export class AdminController {
   }
 
   @Put('shops/:id/suspend')
-  async suspendShop(@Param('id') id: string, @Body('reason') reason: string) {
-    return this.moderationService.suspendShop(id, reason);
+  async suspendShop(@CurrentUser() admin: any, @Param('id') id: string, @Body('reason') reason: string) {
+    return this.moderationService.suspendShop(id, reason, admin.id);
   }
 
   @Put('shops/:id/unsuspend')
-  async unsuspendShop(@Param('id') id: string) {
-    return this.moderationService.unsuspendShop(id);
+  async unsuspendShop(@CurrentUser() admin: any, @Param('id') id: string) {
+    return this.moderationService.unsuspendShop(id, admin.id);
   }
 
   // Product Moderation
