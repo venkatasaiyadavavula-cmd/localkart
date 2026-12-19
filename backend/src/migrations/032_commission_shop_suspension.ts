@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CommissionShopSuspension032 implements MigrationInterface {
-  name = 'CommissionShopSuspension032';
+export class CommissionShopSuspension0321700000000032 implements MigrationInterface {
+  name = 'CommissionShopSuspension0321700000000032';
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`ALTER TABLE "shops" ADD COLUMN "suspensionReason" character varying(32) NULL`);
