@@ -13,11 +13,15 @@ export interface SellerShopUser {
   shopId?: string;
   shopName?: string | null;
   shopStatus?: string | null;
+  suspensionReason?: 'commission_overdue' | 'admin' | string | null;
+  suspensionNote?: string | null;
   shop?: {
     id?: string;
     name?: string;
     status?: string;
     createdAt?: string;
+    suspensionReason?: 'commission_overdue' | 'admin' | string | null;
+    suspensionNote?: string | null;
   };
 }
 
@@ -26,6 +30,8 @@ export interface SellerShopContext {
   shopId?: string;
   shopName?: string;
   shopStatus?: SellerShopStatus | null;
+  suspensionReason?: string | null;
+  suspensionNote?: string | null;
   submittedAt?: string | null;
 }
 
@@ -51,6 +57,8 @@ export function resolveSellerShopContext(
     shopStatus: normalizeSellerShopStatus(
       user?.shop?.status ?? user?.shopStatus ?? null,
     ),
+    suspensionReason: user?.shop?.suspensionReason ?? user?.suspensionReason ?? null,
+    suspensionNote: user?.shop?.suspensionNote ?? user?.suspensionNote ?? null,
     submittedAt: user?.shop?.createdAt ?? null,
   };
 }

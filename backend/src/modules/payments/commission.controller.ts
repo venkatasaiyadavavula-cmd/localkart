@@ -9,7 +9,7 @@ import { JwtAuthGuard } from '../../core/guards/jwt-auth.guard';
 import { RolesGuard } from '../../core/guards/roles.guard';
 import { Roles } from '../../core/decorators/roles.decorator';
 import { UserRole } from '../../core/entities/user.entity';
-import { Shop } from '../../core/entities/shop.entity';
+import { Shop, ShopSuspensionReason } from '../../core/entities/shop.entity';
 import { assertPaymentsEnabled } from './payments.config';
 import { ReadThrottle } from '../../core/decorators/read-throttle.decorator';
 
@@ -151,8 +151,8 @@ export class CommissionController {
   @Post('admin/shops/:shopId/suspend')
   @Roles(UserRole.ADMIN)
   @UseGuards(RolesGuard)
-  async suspendShop(@Request() req: any, @Param('shopId') shopId: string) {
-    return this.commissionService.manualSuspendShop(shopId, req.user.id);
+  async suspendShop(@Request() req: any, @Param('shopId') shopId: string, @Body() body: { reason: ShopSuspensionReason; note?: string }) {
+    return this.commissionService.manualSuspendShop(shopId, req.user.id, body?.reason, body?.note);
   }
 
   @Post('admin/shops/:shopId/reactivate')

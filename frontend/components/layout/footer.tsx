@@ -3,20 +3,20 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useState } from 'react';
-import { Mail, Phone, MapPin, MessageCircle } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { buildLoginUrl, buildRegisterUrl, SELLER_ONBOARDING_PATH } from '@/lib/auth-routes';
-import { SITE_CONTACT } from '@/lib/site-contact';
+import { SupportWhatsAppButton } from '@/components/support-whatsapp-button';
 
 const footerLinks = {
   company: [{ label: 'About Us', href: '/about' }],
   support: [
-    { label: 'Help Center', href: `mailto:${SITE_CONTACT.email}`, external: true },
-    { label: 'Contact Us', href: SITE_CONTACT.whatsappUrl, external: true },
+    { label: 'Help Center', href: '/terms#contact' },
+    { label: 'Contact Us', href: '/terms#contact' },
     { label: 'Shipping Policy', href: '/terms#shipping-policy' },
     { label: 'Returns & Refunds', href: '/terms#returns-refunds' },
   ],
@@ -96,29 +96,7 @@ export function Footer() {
                 <MapPin className="h-4 w-4 shrink-0" />
                 <span>Kadapa, Andhra Pradesh, India</span>
               </div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Mail className="h-4 w-4 shrink-0" />
-                <a href={`mailto:${SITE_CONTACT.email}`} className="hover:text-primary">
-                  {SITE_CONTACT.email}
-                </a>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Phone className="h-4 w-4 shrink-0" />
-                <a href={`tel:+${SITE_CONTACT.phoneE164}`} className="hover:text-primary">
-                  {SITE_CONTACT.phoneDisplay}
-                </a>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <MessageCircle className="h-4 w-4 shrink-0" style={{ color: '#25D366' }} />
-                <a
-                  href={SITE_CONTACT.whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-primary font-medium"
-                >
-                  Chat on WhatsApp
-                </a>
-              </div>
+              <SupportWhatsAppButton />
             </div>
 
             <div className="mt-6">

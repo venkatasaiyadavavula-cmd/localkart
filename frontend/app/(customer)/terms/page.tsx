@@ -1,4 +1,4 @@
-import { SITE_CONTACT } from '@/lib/site-contact';
+import { SupportWhatsAppButton } from '@/components/support-whatsapp-button';
 
 export default function TermsPage() {
   return (
@@ -54,18 +54,9 @@ export default function TermsPage() {
           applicable laws. LocalKart charges a commission on completed orders.
         </p>
 
-        <h2 className="text-lg font-semibold text-gray-800 mt-6">6. Contact</h2>
-        <p>
-          For questions about these terms, contact us at{' '}
-          <a href="mailto:support@localkart.com" className="text-primary hover:underline">
-            support@localkart.com
-          </a>{' '}
-          or WhatsApp{' '}
-          <a href={SITE_CONTACT.whatsappUrl} className="text-primary hover:underline">
-            {SITE_CONTACT.phoneDisplay}
-          </a>
-          .
-        </p>
+        <h2 id="contact" className="text-lg font-semibold text-gray-800 mt-6">6. Contact</h2>
+        <p>For questions about these terms, contact support using WhatsApp below when the support line is available.</p>
+        <SupportWhatsAppButton />
       </div>
     </div>
   );

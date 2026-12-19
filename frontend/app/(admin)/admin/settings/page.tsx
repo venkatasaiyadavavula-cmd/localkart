@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Percent, Settings, ShieldAlert } from 'lucide-react';
+import { SupportWhatsAppButton } from '@/components/support-whatsapp-button';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 
@@ -244,13 +245,7 @@ export default function AdminSettingsPage() {
           <CardDescription>Additional platform controls.</CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">
-            Contact support at{' '}
-            <a href="mailto:support@localkart.com" className="text-primary hover:underline">
-              support@localkart.com
-            </a>{' '}
-            for changes not listed here.
-          </p>
+          <div className="space-y-2 text-sm text-muted-foreground"><p>Contact support for changes not listed here.</p><SupportWhatsAppButton /></div>
         </CardContent>
       </Card>
 

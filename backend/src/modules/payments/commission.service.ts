@@ -676,10 +676,19 @@ export class CommissionService {
     };
   }
 
-  async manualSuspendShop(shopId: string, adminId: string) {
+  async manualSuspendShop(shopId: string, adminId: string, reason: ShopSuspensionReason, note?: string) {
     const shop = await this.shopRepo.findOne({ where: { id: shopId } });
     if (!shop) throw new NotFoundException('Shop not found');
-    await this.setSuspension(shop, ShopSuspensionReason.ADMIN, adminId);
+    if (![ShopSuspensionReason.COMMISSION_OVERDUE, ShopSuspensionReason.ADMIN].includes(reason)) {
+      throw new BadRequestException('Choose a valid suspension reason');
+    }
+    const normalizedNote = note?.trim().slice(0, 240) || null;
+    if (reason === ShopSuspensionReason.COMMISSION_OVERDUE) {
+      const unpaid = await this.billRepo.find({ where: { shopId, status: In([CommissionBillStatus.PENDING, CommissionBillStatus.OVERDUE]) } });
+      const hasAmountDue = unpaid.some((bill) => commissionBillTotalDue(bill) > 0);
+      if (!hasAmountDue) throw new BadRequestException('There is nothing to pay for this shop. Choose “Other (admin must reopen)” instead.');
+    }
+    await this.setSuspension(shop, reason, adminId, new Date(), normalizedNote);
     return { success: true, shopId };
   }
 
@@ -691,8 +700,10 @@ export class CommissionService {
     shop.status = ShopStatus.APPROVED;
     shop.suspensionReason = null;
     shop.suspendedAt = null;
+    const note = shop.suspensionNote ?? null;
+    shop.suspensionNote = null;
     await this.shopRepo.save(shop);
-    await this.recordSuspensionAudit(shop.id, adminId, reason, 'reactivated');
+    await this.recordSuspensionAudit(shop.id, adminId, reason, 'reactivated', note);
     return { success: true, shopId };
   }
 
@@ -702,17 +713,18 @@ export class CommissionService {
     return true;
   }
 
-  private async setSuspension(shop: Shop, reason: ShopSuspensionReason, adminId: string | null, suspendedAt = new Date()) {
+  private async setSuspension(shop: Shop, reason: ShopSuspensionReason, adminId: string | null, suspendedAt = new Date(), note: string | null = null) {
     shop.status = ShopStatus.SUSPENDED;
     shop.suspensionReason = reason;
     shop.suspendedAt = suspendedAt;
+    shop.suspensionNote = note;
     await this.shopRepo.save(shop);
-    await this.recordSuspensionAudit(shop.id, adminId, reason, 'suspended');
+    await this.recordSuspensionAudit(shop.id, adminId, reason, 'suspended', note);
     await this.cancelWaitingOrdersForSuspendedShop(shop.id);
   }
 
-  private async recordSuspensionAudit(shopId: string, adminId: string | null, reason: ShopSuspensionReason, action: 'suspended' | 'reactivated') {
-    await this.dataSource.getRepository(ShopSuspensionAudit).save({ shopId, adminId, reason, action });
+  private async recordSuspensionAudit(shopId: string, adminId: string | null, reason: ShopSuspensionReason, action: 'suspended' | 'reactivated', note: string | null = null) {
+    await this.dataSource.getRepository(ShopSuspensionAudit).save({ shopId, adminId, reason, note, action });
   }
 
   private async cancelWaitingOrdersForSuspendedShop(shopId: string) {
@@ -747,8 +759,10 @@ export class CommissionService {
     shop.status = ShopStatus.APPROVED;
     shop.suspensionReason = null;
     shop.suspendedAt = null;
+    const note = shop.suspensionNote ?? null;
+    shop.suspensionNote = null;
     await this.shopRepo.save(shop);
-    await this.recordSuspensionAudit(shop.id, adminId, ShopSuspensionReason.COMMISSION_OVERDUE, 'reactivated');
+    await this.recordSuspensionAudit(shop.id, adminId, ShopSuspensionReason.COMMISSION_OVERDUE, 'reactivated', note);
     return true;
   }
 

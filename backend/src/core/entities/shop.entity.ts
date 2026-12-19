@@ -97,6 +97,9 @@ export class Shop {
   @Column({ type: 'timestamptz', nullable: true })
   suspendedAt: Date | null;
 
+  @Column({ type: 'varchar', length: 240, nullable: true })
+  suspensionNote: string | null;
+
   @Column({ default: 0 })
   totalProducts: number;
 

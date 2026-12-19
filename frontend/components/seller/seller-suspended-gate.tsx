@@ -11,7 +11,7 @@ import { CommissionSuspendedScreen } from '@/components/seller/commission-suspen
 import { ErrorState } from '@/components/ui/error-state';
 import { resolveSellerShopContext } from '@/lib/seller-shop-routing';
 
-type ShopProfile = { id?: string; name?: string; status?: string; createdAt?: string; suspensionReason?: string | null };
+type ShopProfile = { id?: string; name?: string; status?: string; createdAt?: string; suspensionReason?: string | null; suspensionNote?: string | null };
 
 export function SellerSuspendedGate({ children, initialSuspended, initialShopName }: {
   children: React.ReactNode;
@@ -42,7 +42,10 @@ export function SellerSuspendedGate({ children, initialSuspended, initialShopNam
   if (needsClientCheck && shop) {
     const ctx = resolveSellerShopContext({ shop });
     if (ctx.shopStatus === 'suspended' && shop.suspensionReason === 'commission_overdue') {
-      return <CommissionSuspendedScreen shopName={ctx.shopName} />;
+      return <CommissionSuspendedScreen shopName={ctx.shopName} onStatusCheck={async () => {
+        const result = await refetch();
+        return result.data?.status === 'approved';
+      }} />;
     }
     if (ctx.shopStatus === 'pending' || ctx.shopStatus === 'rejected' || ctx.shopStatus === 'suspended') {
       return <SellerShopStatusScreen initialStatus={ctx.shopStatus} shopName={ctx.shopName} submittedAt={ctx.submittedAt} />;

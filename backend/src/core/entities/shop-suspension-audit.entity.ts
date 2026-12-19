@@ -8,6 +8,7 @@ export class ShopSuspensionAudit {
   @Column({ type: 'uuid' }) shopId: string;
   @Column({ type: 'uuid', nullable: true }) adminId: string | null;
   @Column({ type: 'varchar', length: 32 }) reason: ShopSuspensionReason;
+  @Column({ type: 'varchar', length: 240, nullable: true }) note: string | null;
   @Column({ type: 'varchar', length: 16 }) action: 'suspended' | 'reactivated';
   @CreateDateColumn({ type: 'timestamptz' }) createdAt: Date;
 }

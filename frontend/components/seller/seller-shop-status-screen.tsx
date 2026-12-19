@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SellerPendingScreen } from '@/components/seller/seller-pending-screen';
 import { SellerRejectedScreen } from '@/components/seller/seller-rejected-screen';
 import { SellerSuspendedScreen } from '@/components/seller/seller-suspended-screen';
+import { CommissionSuspendedScreen } from '@/components/seller/commission-suspended-screen';
 import { apiClient } from '@/lib/api/client';
 import { getApiErrorMessage } from '@/lib/api/errors';
 import { unwrapApiData } from '@/lib/utils/api';
@@ -38,6 +39,12 @@ export function SellerShopStatusScreen({ initialStatus, shopName, submittedAt }:
   const status = latest?.shopStatus ?? initialStatus;
   const name = latest?.shopName ?? shopName;
   const submitted = latest?.submittedAt ?? submittedAt;
+  const suspensionReason = latest?.suspensionReason;
+  const suspensionNote = latest?.suspensionNote;
+  const checkShopStatus = async () => {
+    const result = await refetch();
+    return resolveSellerShopContext(result.data).shopStatus === 'approved';
+  };
 
   useEffect(() => {
     if (status === 'approved') {
@@ -57,6 +64,7 @@ export function SellerShopStatusScreen({ initialStatus, shopName, submittedAt }:
 
   if (status === 'approved') return <div className="container flex min-h-screen items-center justify-center py-8"><Skeleton className="h-96 w-full max-w-2xl rounded-xl" /></div>;
   if (status === 'rejected') return <SellerRejectedScreen shopName={name} statusControls={controls} />;
-  if (status === 'suspended') return <SellerSuspendedScreen shopName={name} statusControls={controls} />;
+  if (status === 'suspended' && suspensionReason === 'commission_overdue') return <CommissionSuspendedScreen shopName={name} onStatusCheck={checkShopStatus} />;
+  if (status === 'suspended') return <SellerSuspendedScreen shopName={name} reason={suspensionReason} note={suspensionNote} statusControls={controls} />;
   return <SellerPendingScreen shopName={name} submittedAt={submitted} statusControls={controls} />;
 }
