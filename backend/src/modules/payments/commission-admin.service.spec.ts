@@ -11,12 +11,12 @@ function buildBill(overrides: Record<string, unknown> = {}) {
   return {
     id: 'bill-1',
     shopId: 'shop-1',
-    billDate: '2026-07-18',
-    weekStartDate: '2026-07-12',
+    billDate: '2026-12-18',
+    weekStartDate: '2026-12-12',
     orderCount: 3,
     totalOrderValue: 1000,
     commissionAmount: 50,
-    fineAmount: 25,
+    fineAmount: 50,
     daysOverdue: 2,
     status: CommissionBillStatus.OVERDUE,
     razorpayOrderId: null,
@@ -34,26 +34,30 @@ function buildBill(overrides: Record<string, unknown> = {}) {
 describe('CommissionService admin billing', () => {
   let billRepo: {
     findAndCount: jest.Mock;
+    find: jest.Mock;
     findOne: jest.Mock;
     update: jest.Mock;
     count: jest.Mock;
     createQueryBuilder: jest.Mock;
   };
   let shopRepo: { findOne: jest.Mock };
+  let orderRepo: { find: jest.Mock };
   let service: CommissionService;
 
   beforeEach(() => {
     billRepo = {
       findAndCount: jest.fn(),
+      find: jest.fn(),
       findOne: jest.fn(),
       update: jest.fn(),
       count: jest.fn(),
       createQueryBuilder: jest.fn(),
     };
     shopRepo = { findOne: jest.fn() };
+    orderRepo = { find: jest.fn().mockResolvedValue([]) };
     service = new CommissionService(
       billRepo as any,
-      {} as any,
+      orderRepo as any,
       shopRepo as any,
       {} as any,
       { sendCommissionReminder: jest.fn() } as any,
@@ -73,7 +77,7 @@ describe('CommissionService admin billing', () => {
         }),
       );
       expect(result.data).toHaveLength(1);
-      expect(result.data[0].totalDue).toBe(75);
+      expect(result.data[0].totalDue).toBe(100);
       expect(result.data[0].weekLabel).toContain('–');
       expect(result.data[0].shop?.name).toBe('Fresh Mart');
     });
@@ -107,6 +111,7 @@ describe('CommissionService admin billing', () => {
         .mockResolvedValueOnce({ count: '5' })
         .mockResolvedValueOnce({ total: '80' })
         .mockResolvedValueOnce({ total: '40' });
+      billRepo.find.mockResolvedValue([]);
 
       billRepo.createQueryBuilder.mockReturnValue(qb);
       billRepo.count.mockResolvedValueOnce(3).mockResolvedValueOnce(5);

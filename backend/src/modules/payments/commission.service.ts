@@ -1,6 +1,6 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, Between, IsNull, In, LessThan, Not } from 'typeorm';
+import { Repository, DataSource, Between, IsNull, In, LessThan, LessThanOrEqual, Not } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
 import { CommissionBill, CommissionBillStatus } from '../../core/entities/commission-bill.entity';
 import { VideoUploadCharge } from '../../core/entities/video-upload-charge.entity';
@@ -25,7 +25,7 @@ import {
   FINE_PER_DAY,
 } from './commission.constants';
 import {
-  getBillingWindowForBillDate, getMostRecentFriday, getBillDateForDeliveredAt, addIstCalendarDays,
+  getBillingWindowForBillDate, getMostRecentFriday, getBillDateForDeliveredAt, addIstCalendarDays, getCurrentBillingWindow,
 } from './commission-week.util';
 
 @Injectable()
@@ -43,6 +43,57 @@ export class CommissionService {
     private readonly whatsappService: WhatsappService,
   ) {}
 
+  /** Shared source of truth used by bill generation, seller accrual cards, earnings, and admin totals. */
+  private findUnbilledDeliveredOrders(
+    shopId?: string,
+    window?: { start: Date; end: Date },
+    repository: Repository<Order> = this.orderRepo,
+    includeShopOwner = false,
+  ) {
+    const where: any = {
+      status: OrderStatus.DELIVERED,
+      paymentStatus: Not(PaymentStatus.REFUNDED),
+      billedInCommissionBillId: IsNull(),
+    };
+    if (shopId) where.shopId = shopId;
+    // Include carry-over deliveries left unbilled by a missed/partial prior run; the end boundary
+    // keeps this aligned with the next invoice and Friday deliveries still roll to the next cycle.
+    if (window) where.deliveredAt = LessThanOrEqual(window.end);
+    return repository.find({ where, ...(includeShopOwner ? { relations: ['shop', 'shop.owner'] } : {}) });
+  }
+
+  private summarizeAccruedOrders(orders: Order[]) {
+    return {
+      orderCount: orders.length,
+      commissionAmount: Number(orders.reduce((sum, order) => sum + Number(order.commissionAmount || 0), 0).toFixed(2)),
+    };
+  }
+
+  async getAccruedCommissionForShop(shopId: string) {
+    return {
+      ...this.summarizeAccruedOrders(await this.findUnbilledDeliveredOrders(shopId)),
+      nextBillDate: getCurrentBillingWindow().billDate,
+    };
+  }
+
+  async getAdminAccruedCommissionBySeller() {
+    const orders = await this.findUnbilledDeliveredOrders(undefined, undefined, this.orderRepo, true);
+    const grouped = new Map<string, { shopId: string; shopName: string; sellerName: string; sellerPhone: string; orderCount: number; commissionAmount: number }>();
+    for (const order of orders) {
+      if (!order.shop) continue;
+      const row = grouped.get(order.shopId) ?? {
+        shopId: order.shopId, shopName: order.shop.name, sellerName: order.shop.owner?.name ?? '',
+        sellerPhone: order.shop.owner?.phone ?? '', orderCount: 0, commissionAmount: 0,
+      };
+      row.orderCount += 1;
+      row.commissionAmount += Number(order.commissionAmount || 0);
+      grouped.set(order.shopId, row);
+    }
+    return [...grouped.values()].map((row) => ({
+      ...row, commissionAmount: Number(row.commissionAmount.toFixed(2)),
+    })).sort((a, b) => b.commissionAmount - a.commissionAmount);
+  }
+
   // Weekly bill: Friday 00:00 IST. This also catches up the latest missed Friday after restart.
   @Cron(WEEKLY_BILL_CRON, { timeZone: COMMISSION_TIME_ZONE })
   async generateWeeklyBills() {
@@ -53,7 +104,7 @@ export class CommissionService {
       try {
         // If a process was down across Fridays, replay each unbilled delivery week in order.
         const oldestUnbilled = await this.orderRepo.findOne({
-          where: { shopId: shop.id, status: OrderStatus.DELIVERED, billedInCommissionBillId: IsNull() },
+          where: { shopId: shop.id, status: OrderStatus.DELIVERED, paymentStatus: Not(PaymentStatus.REFUNDED), billedInCommissionBillId: IsNull() },
           order: { deliveredAt: 'ASC' },
         });
         const firstMissedBillDate = oldestUnbilled?.deliveredAt
@@ -123,15 +174,7 @@ export class CommissionService {
         return existingBill;
       }
 
-      const orders = await orderRepo.find({
-        where: {
-          shopId,
-          status: OrderStatus.DELIVERED,
-          paymentStatus: Not(PaymentStatus.REFUNDED),
-          deliveredAt: Between(start, end),
-          billedInCommissionBillId: IsNull(),
-        },
-      });
+      const orders = await this.findUnbilledDeliveredOrders(shopId, { start, end }, orderRepo);
       const unbilledVideoCharges = await this.findUnbilledVideoCharges(videoChargeRepo, shopId, start, end);
       const unbilledAdCharges = await this.findUnbilledAdCharges(adChargeRepo, shopId, start, end);
       const addedOrderValue = orders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0);
@@ -394,29 +437,48 @@ export class CommissionService {
       take: limit,
     });
 
-    const enriched = bills.map((b) => ({
-      ...b,
-      weekLabel: b.weekStartDate
-        ? formatWeekLabel(b.weekStartDate, b.billDate)
-        : b.billDate,
-    }));
+    const enriched = bills.map((bill) => this.enrichBill(bill));
 
-    const totalPending = bills
-      .filter((b) => b.status !== CommissionBillStatus.PAID)
-      .reduce((sum, b) => sum + commissionBillTotalDue(b), 0);
+    const totalPending = enriched
+      .filter((bill) => bill.status !== CommissionBillStatus.PAID)
+      .reduce((sum, bill) => sum + bill.totalDue, 0);
 
     return { bills: enriched, total, totalPending, page, limit };
   }
 
   // ─── Admin: all overdue shops ─────────────────────────────────
   async getOverdueShops() {
+    return this.getAtRiskCommissionBills();
+  }
+
+  async getAtRiskCommissionBills() {
+    const today = toIstDateString();
     const bills = await this.billRepo.find({
-      where: { status: CommissionBillStatus.OVERDUE },
+      where: [
+        { status: CommissionBillStatus.OVERDUE },
+        { status: CommissionBillStatus.PENDING, billDate: LessThanOrEqual(today) },
+      ],
       relations: ['shop', 'shop.owner'],
-      order: { daysOverdue: 'DESC' },
+      order: { billDate: 'ASC', daysOverdue: 'DESC' },
     });
-    bills.forEach((b) => delete b.shop?.owner?.password);
-    return bills.map((b) => this.enrichBill(b));
+    return bills.map((bill) => {
+      const daysOverdue = Math.max(Number(bill.daysOverdue || 0), daysOverdueFromFridayDue(bill.billDate));
+      const fineAmount = Math.max(Number(bill.fineAmount || 0), daysOverdue * FINE_PER_DAY);
+      const amount = Number(bill.commissionAmount || 0) + Number(bill.videoUploadFees || 0) + Number(bill.adCampaignFees || 0) + fineAmount;
+      return {
+        id: bill.id,
+        shopId: bill.shopId,
+        shopName: bill.shop?.name ?? '',
+        sellerName: bill.shop?.owner?.name ?? '',
+        sellerPhone: bill.shop?.owner?.phone ?? '',
+        billDate: bill.billDate,
+        weekLabel: bill.weekStartDate ? formatWeekLabel(bill.weekStartDate, bill.billDate) : bill.billDate,
+        amount,
+        fineAmount,
+        daysOverdue,
+        status: daysOverdue > 0 ? CommissionBillStatus.OVERDUE : bill.status,
+      };
+    });
   }
 
   // ─── Admin: paginated bills ───────────────────────────────────
@@ -508,6 +570,20 @@ export class CommissionService {
     const billsGeneratedThisWeek = await this.billRepo.count({
       where: { billDate: weekEndingFriday },
     });
+    const [accruedBySeller, unpaidBills, atRiskBills] = await Promise.all([
+      this.getAdminAccruedCommissionBySeller(),
+      this.billRepo.find({ where: [
+        { status: CommissionBillStatus.PENDING },
+        { status: CommissionBillStatus.OVERDUE },
+      ] }),
+      this.getAtRiskCommissionBills(),
+    ]);
+    const totalAccruedCommission = Number(accruedBySeller.reduce((sum, row) => sum + row.commissionAmount, 0).toFixed(2));
+    const liveUnpaidBills = unpaidBills.map((bill) => this.enrichBill(bill));
+    const unpaidBillAmount = Number(liveUnpaidBills.reduce((sum, bill) => sum + bill.totalDue, 0).toFixed(2));
+    const overdueBills = liveUnpaidBills.filter((bill) => bill.daysOverdue > 0);
+    const overdueAmount = Number(overdueBills.reduce((sum, bill) => sum + bill.commissionAmount + bill.videoUploadFees + bill.adCampaignFees, 0).toFixed(2));
+    const overdueFineAmount = Number(overdueBills.reduce((sum, bill) => sum + bill.fineAmount, 0).toFixed(2));
 
     return {
       totalOutstanding: Number(outstandingRow?.total ?? 0),
@@ -517,6 +593,12 @@ export class CommissionService {
       collectedThisMonth: Number(collectedMonthRow?.total ?? 0),
       billsGeneratedThisWeek,
       currentWeekEndingFriday: weekEndingFriday,
+      accruedBySeller,
+      totalAccruedCommission,
+      unpaidBillAmount,
+      overdueAmount,
+      overdueFineAmount,
+      atRiskBills,
     };
   }
 
@@ -583,10 +665,13 @@ export class CommissionService {
 
   private enrichBill(bill: CommissionBill) {
     const commissionAmount = Number(bill.commissionAmount);
-    const fineAmount = Number(bill.fineAmount);
+    const storedFineAmount = Number(bill.fineAmount || 0);
     const videoUploadFees = Number(bill.videoUploadFees ?? 0);
     const adCampaignFees = Number(bill.adCampaignFees ?? 0);
     const isPaid = bill.status === CommissionBillStatus.PAID;
+    const daysOverdue = isPaid ? 0 : Math.max(Number(bill.daysOverdue || 0), daysOverdueFromFridayDue(bill.billDate));
+    const fineAmount = isPaid ? 0 : Math.max(storedFineAmount, daysOverdue * FINE_PER_DAY);
+    const status = isPaid ? CommissionBillStatus.PAID : daysOverdue > 0 ? CommissionBillStatus.OVERDUE : bill.status;
 
     return {
       id: bill.id,
@@ -602,12 +687,10 @@ export class CommissionService {
       commissionAmount,
       videoUploadFees,
       adCampaignFees,
-      fineAmount: isPaid ? 0 : fineAmount,
-      totalDue: isPaid
-        ? 0
-        : commissionBillTotalDue({ commissionAmount, fineAmount, videoUploadFees, adCampaignFees }),
-      daysOverdue: isPaid ? 0 : bill.daysOverdue,
-      status: bill.status,
+      fineAmount,
+      totalDue: isPaid ? 0 : commissionBillTotalDue({ commissionAmount, fineAmount, videoUploadFees, adCampaignFees }),
+      daysOverdue,
+      status,
       razorpayOrderId: bill.razorpayOrderId,
       razorpayPaymentId: bill.razorpayPaymentId,
       adminPaymentRef: bill.adminPaymentRef,

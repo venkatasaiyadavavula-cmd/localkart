@@ -25,6 +25,7 @@ import { useSellerOrders } from '@/hooks/use-seller-orders';
 import { useSellerOrderSound } from '@/hooks/use-seller-order-sound';
 import { isWaitingForSeller, SELLER_RESPONSE_MINUTES } from '@/lib/order-seller-reasons';
 import { SellerOrderResponse, SellerOrderSoundToggle } from '@/components/seller/seller-order-response';
+import { CommissionDashboardWidgets } from '@/components/seller/commission-dashboard-widgets';
 
 export default function SellerDashboardPage() {
   const [period, setPeriod] = useState<'week' | 'month' | 'year'>('week');
@@ -89,6 +90,7 @@ export default function SellerDashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50 pb-24">
       <WeeklyEarningsPopup />
+      <div className="px-4 pt-4"><CommissionDashboardWidgets /></div>
 
       <Link
         href="/dashboard/staff"

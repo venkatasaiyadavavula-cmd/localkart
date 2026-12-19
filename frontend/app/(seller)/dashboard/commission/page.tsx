@@ -10,6 +10,8 @@ import { toast } from 'sonner';
 import { ErrorState } from '@/components/ui/error-state';
 
 import type { CommissionBillsData } from '@/types/api';
+import { useCommissionAccrual } from '@/hooks/use-commission-accrual';
+import { accruedCommissionCardText } from '@/lib/commission-ui';
 
 // NEXT_PUBLIC_RAZORPAY_KEY_ID is inlined at `npm run build` (see frontend/.env.production). Checkout also accepts key from POST /commission/pay.
 const RAZORPAY_KEY = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
@@ -77,6 +79,7 @@ declare global { interface Window { Razorpay: any; } }
 
 export default function CommissionPage() {
   const queryClient = useQueryClient();
+  const { data: accrued } = useCommissionAccrual();
 
   const { data, isLoading, isError, refetch } = useQuery<CommissionBillsData>({
     queryKey: ['commission-bills'],
@@ -176,7 +179,7 @@ export default function CommissionPage() {
           Weekly Commission Bills
         </h1>
         <p className="text-sm text-gray-500 mt-0.5">
-          Sat–Fri billing week · Billed Friday 10 PM · Due end of Friday · ₹25/day fine from Saturday
+          Billed Friday 12 AM, due end of Friday, Rs 25/day fine from Saturday
         </p>
         <div className="flex flex-wrap gap-2 mt-2">
           {[
@@ -193,6 +196,18 @@ export default function CommissionPage() {
           ))}
         </div>
       </div>
+
+      {accrued && (
+        <section className="rounded-2xl border border-indigo-100 bg-indigo-50 p-4" data-testid="commission-accrual-card">
+          <div className="flex items-start gap-3">
+            <IndianRupee className="mt-1 h-5 w-5 text-indigo-700" />
+            <div>
+              <p className="text-sm font-bold text-indigo-950">{accruedCommissionCardText(accrued)}</p>
+              <p className="mt-1 text-xs text-indigo-800">Next bill generation: Friday 12:00 AM IST · {formatCalendarDateWeekday(accrued.nextBillDate)}</p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3">
@@ -312,7 +327,7 @@ export default function CommissionPage() {
         <div className="text-center py-12">
           <p className="text-4xl mb-3">📋</p>
           <p className="font-bold text-gray-600">No bills yet</p>
-          <p className="text-sm text-gray-400 mt-1">Weekly bills are generated Friday 10 PM for delivered orders that week</p>
+          <p className="text-sm text-gray-400 mt-1">Bills are generated Friday at 12 AM IST for delivered orders in the previous Friday–Thursday window.</p>
         </div>
       )}
     </div>

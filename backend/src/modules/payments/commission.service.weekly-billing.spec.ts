@@ -106,7 +106,7 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
     expect(bill).toMatchObject({ orderCount: 3, commissionAmount: 36 });
     const query = orderRepo.find.mock.calls[0][0];
     expect(query.where.status).toBe(OrderStatus.DELIVERED);
-    expect(query.where.deliveredAt).toBeDefined();
+    expect(query.where.deliveredAt._type).toBe('lessThanOrEqual');
     expect(query.where.paymentStatus._type).toBe('not');
     expect(query.where.paymentStatus._value).toBe(PaymentStatus.REFUNDED);
     expect(query.where.billedInCommissionBillId).toBeDefined();

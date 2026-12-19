@@ -32,6 +32,8 @@ export function useSellerOrders(params: { status?: string; search?: string } = {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['seller', 'dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['commission-accrual'] });
+      queryClient.invalidateQueries({ queryKey: ['commission-bills'] });
     },
   });
 
@@ -42,6 +44,8 @@ export function useSellerOrders(params: { status?: string; search?: string } = {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'orders'] });
       queryClient.invalidateQueries({ queryKey: ['seller', 'dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['commission-accrual'] });
+      queryClient.invalidateQueries({ queryKey: ['commission-bills'] });
     },
   });
 
