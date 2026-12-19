@@ -1,7 +1,9 @@
 import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Brackets } from 'typeorm';
+import { Repository, Brackets, In } from 'typeorm';
 import { Shop, ShopStatus, ManualOverride, ShopSuspensionReason } from '../../core/entities/shop.entity';
+import { CommissionBill, CommissionBillStatus } from '../../core/entities/commission-bill.entity';
+import { commissionBillTotalDue } from '../payments/commission-bill-total.util';
 import { ShopSuspensionAudit } from '../../core/entities/shop-suspension-audit.entity';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -16,6 +18,8 @@ export class ModerationService {
     private readonly notificationsService: NotificationsService,
     @Optional() @InjectRepository(ShopSuspensionAudit)
     private readonly suspensionAuditRepository?: Repository<ShopSuspensionAudit>,
+    @Optional() @InjectRepository(CommissionBill)
+    private readonly commissionBillRepository?: Repository<CommissionBill>,
   ) {}
 
   async getPendingShops(page: number, limit: number, search?: string) {
@@ -103,7 +107,7 @@ export class ModerationService {
     return shop;
   }
 
-  async suspendShop(id: string, reason: string, adminId?: string) {
+  async suspendShop(id: string, reason: ShopSuspensionReason, adminId?: string, note?: string) {
     const shop = await this.shopRepository.findOne({
       where: { id },
       relations: ['owner'],
@@ -112,17 +116,30 @@ export class ModerationService {
     if (!shop) {
       throw new NotFoundException('Shop not found');
     }
-
+    if (![ShopSuspensionReason.COMMISSION_OVERDUE, ShopSuspensionReason.ADMIN].includes(reason)) {
+      throw new BadRequestException('Choose a valid suspension reason');
+    }
+    if (reason === ShopSuspensionReason.COMMISSION_OVERDUE) {
+      const bills = await this.commissionBillRepository?.find({ where: { shopId: id, status: In([CommissionBillStatus.PENDING, CommissionBillStatus.OVERDUE]) } }) ?? [];
+      if (!bills.some((bill) => commissionBillTotalDue(bill) > 0)) {
+        throw new BadRequestException('There is nothing to pay for this shop. Choose “Other (admin must reopen)” instead.');
+      }
+    }
+    const safeNote = note?.trim().slice(0, 240) || null;
     shop.status = ShopStatus.SUSPENDED;
-    shop.suspensionReason = ShopSuspensionReason.ADMIN;
+    shop.suspensionReason = reason;
+    shop.suspensionNote = safeNote;
     shop.suspendedAt = new Date();
     await this.shopRepository.save(shop);
-    await this.suspensionAuditRepository?.save({ shopId: shop.id, adminId: adminId ?? null, reason: ShopSuspensionReason.ADMIN, action: 'suspended' });
+    await this.suspensionAuditRepository?.save({ shopId: shop.id, adminId: adminId ?? null, reason, note: safeNote, action: 'suspended' });
 
+    const sellerReason = reason === ShopSuspensionReason.COMMISSION_OVERDUE
+      ? 'Unpaid commission. You can pay the amount due to reopen your shop.'
+      : 'An administrator has suspended your shop. An administrator must reopen it.';
     await this.notificationsService.sendSellerNotification(
       shop.ownerId,
       'Shop Suspended',
-      `Your shop has been suspended. Reason: ${reason}`,
+      `${sellerReason}${safeNote ? ` Note from admin: ${safeNote}` : ''}`,
     );
 
     delete shop.owner?.password;
@@ -144,11 +161,13 @@ export class ModerationService {
     }
 
     const suspensionReason = shop.suspensionReason ?? ShopSuspensionReason.ADMIN;
+    const note = shop.suspensionNote ?? null;
     shop.status = ShopStatus.APPROVED;
     shop.suspensionReason = null;
+    shop.suspensionNote = null;
     shop.suspendedAt = null;
     await this.shopRepository.save(shop);
-    await this.suspensionAuditRepository?.save({ shopId: shop.id, adminId: adminId ?? null, reason: suspensionReason, action: 'reactivated' });
+    await this.suspensionAuditRepository?.save({ shopId: shop.id, adminId: adminId ?? null, reason: suspensionReason, note, action: 'reactivated' });
 
     await this.notificationsService.sendSellerNotification(
       shop.ownerId,

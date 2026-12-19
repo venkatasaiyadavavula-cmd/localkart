@@ -105,12 +105,25 @@ describe('commission suspension and reactivation', () => {
 
   it('supports admin suspend/reactivate and records admin actor, reason, action and time', async () => {
     const h = harness();
-    await h.service.manualSuspendShop('shop-1', 'admin-7');
+    await h.service.manualSuspendShop('shop-1', 'admin-7', ShopSuspensionReason.ADMIN, 'Please contact the platform.');
     expect(h.shop.suspensionReason).toBe(ShopSuspensionReason.ADMIN);
-    expect(h.audit.save).toHaveBeenCalledWith(expect.objectContaining({ shopId: 'shop-1', adminId: 'admin-7', reason: ShopSuspensionReason.ADMIN, action: 'suspended' }));
+    expect(h.audit.save).toHaveBeenCalledWith(expect.objectContaining({ shopId: 'shop-1', adminId: 'admin-7', reason: ShopSuspensionReason.ADMIN, note: 'Please contact the platform.', action: 'suspended' }));
     await h.service.manualReactivateShop('shop-1', 'admin-7');
     expect(h.shop.status).toBe(ShopStatus.APPROVED);
     expect(h.audit.save).toHaveBeenLastCalledWith(expect.objectContaining({ shopId: 'shop-1', adminId: 'admin-7', reason: ShopSuspensionReason.ADMIN, action: 'reactivated' }));
+  });
+
+  it('allows unpaid-commission manual suspension only when there is an amount due', async () => {
+    const h = harness();
+    await h.service.manualSuspendShop('shop-1', 'admin-7', ShopSuspensionReason.COMMISSION_OVERDUE, 'Unpaid bill');
+    expect(h.shop.suspensionReason).toBe(ShopSuspensionReason.COMMISSION_OVERDUE);
+    expect(h.audit.save).toHaveBeenCalledWith(expect.objectContaining({ reason: ShopSuspensionReason.COMMISSION_OVERDUE, note: 'Unpaid bill', action: 'suspended' }));
+
+    const empty = harness();
+    empty.billRepo.find.mockResolvedValue([]);
+    await expect(empty.service.manualSuspendShop('shop-1', 'admin-7', ShopSuspensionReason.COMMISSION_OVERDUE))
+      .rejects.toThrow('There is nothing to pay for this shop. Choose “Other (admin must reopen)” instead.');
+    expect(empty.shopRepo.save).not.toHaveBeenCalled();
   });
 
   it('never reopens an admin-suspended shop after its bill payment', async () => {

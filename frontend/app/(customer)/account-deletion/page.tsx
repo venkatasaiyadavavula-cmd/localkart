@@ -1,3 +1,5 @@
+import { SupportWhatsAppButton } from '@/components/support-whatsapp-button';
+
 export default function AccountDeletionPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 py-10">
@@ -8,15 +10,8 @@ export default function AccountDeletionPage() {
           personal data, you can request this by contacting our support team.
         </p>
         <h2 className="text-lg font-semibold text-gray-800 mt-6">How to request deletion</h2>
-        <p>
-          Email us at{' '}
-          <a href="mailto:support@localkart.com" className="text-orange-600 underline">
-            support@localkart.com
-          </a>{' '}
-          from the email or phone number linked to your account, with the subject
-          line &quot;Account Deletion Request&quot;. Include your registered phone number
-          so we can verify your account.
-        </p>
+        <p>Contact support from the phone number linked to your account and request account deletion. Include your registered phone number so we can verify your account.</p>
+        <SupportWhatsAppButton />
         <h2 className="text-lg font-semibold text-gray-800 mt-6">What gets deleted</h2>
         <p>
           We will delete your profile information, saved addresses, and account

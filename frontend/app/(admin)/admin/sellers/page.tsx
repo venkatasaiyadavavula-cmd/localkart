@@ -37,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useAdminShops } from '@/hooks/use-admin-shops';
+import { ShopSuspensionDialog, type ManualSuspensionReason } from '@/components/admin/shop-suspension-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/error-state';
 import { AdminPagination } from '@/components/admin/admin-pagination';
@@ -67,6 +68,9 @@ export default function AdminSellersPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [showDetailsDialog, setShowDetailsDialog] = useState(false);
+  const [suspensionTarget, setSuspensionTarget] = useState<any>(null);
+  const [suspensionError, setSuspensionError] = useState('');
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
 
   const { data, meta, isLoading, isError, refetch, approveShop, rejectShop, suspendShop, unsuspendShop } =
     useAdminShops({
@@ -98,13 +102,23 @@ export default function AdminSellersPage() {
     }
   };
 
-  const handleSuspend = async (shopId: string) => {
+  const handleSuspend = async (shop: any) => {
+    setSuspensionTarget(shop);
+    setSuspensionError('');
+  };
+
+  const submitSuspension = async (reason: ManualSuspensionReason, note?: string) => {
+    if (!suspensionTarget) return;
+    setSuspensionBusy(true);
+    setSuspensionError('');
     try {
-      await suspendShop(shopId, 'Suspended by admin');
+      await suspendShop(suspensionTarget.id, reason, note);
       toast.success('Shop suspended');
-    } catch (error) {
-      toast.error('Failed to suspend shop');
-    }
+      setSuspensionTarget(null);
+    } catch (error: any) {
+      const message = error?.response?.data?.message;
+      setSuspensionError(Array.isArray(message) ? message.join(' ') : message || 'Could not suspend this shop. If nothing is due, choose “Other (admin must reopen)”.');
+    } finally { setSuspensionBusy(false); }
   };
 
   const handleUnsuspend = async (shopId: string) => {
@@ -203,9 +217,8 @@ export default function AdminSellersPage() {
                     <TableCell>{shop.contactPhone}</TableCell>
                     <TableCell>{shop.city}</TableCell>
                     <TableCell>
-                      <Badge className={statusColors[shop.status]}>
-                        {shop.status}
-                      </Badge>
+                      <Badge className={statusColors[shop.status]}>{shop.status}</Badge>
+                      {shop.status === 'suspended' && <p className="mt-1 text-xs text-muted-foreground">{shop.suspensionReason === 'commission_overdue' ? 'Unpaid commission' : 'Other (admin must reopen)'}</p>}
                     </TableCell>
                     <TableCell>{formatDate(shop.createdAt)}</TableCell>
                     <TableCell className="text-right">
@@ -241,7 +254,7 @@ export default function AdminSellersPage() {
                             </>
                           )}
                           {shop.status === 'approved' && (
-                            <DropdownMenuItem onClick={() => handleSuspend(shop.id)}>
+                            <DropdownMenuItem onClick={() => handleSuspend(shop)}>
                               <XCircle className="mr-2 h-4 w-4 text-orange-600" /> Suspend
                             </DropdownMenuItem>
                           )}
@@ -348,6 +361,15 @@ export default function AdminSellersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ShopSuspensionDialog
+        open={!!suspensionTarget}
+        onOpenChange={(open) => { if (!open) setSuspensionTarget(null); }}
+        shopName={suspensionTarget?.name ?? ''}
+        busy={suspensionBusy}
+        error={suspensionError}
+        onConfirm={submitSuspension}
+      />
     </div>
   );
 }

@@ -66,8 +66,8 @@ export function useAdminShops(params: AdminShopsParams = {}) {
   });
 
   const suspendMutation = useMutation({
-    mutationFn: async ({ shopId, reason }: { shopId: string; reason: string }) => {
-      return apiClient.put(`/admin/shops/${shopId}/suspend`, { reason });
+    mutationFn: async ({ shopId, reason, note }: { shopId: string; reason: 'commission_overdue' | 'admin'; note?: string }) => {
+      return apiClient.put(`/admin/shops/${shopId}/suspend`, { reason, note });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'shops'] });
@@ -92,8 +92,8 @@ export function useAdminShops(params: AdminShopsParams = {}) {
     approveShop: (shopId: string) => approveMutation.mutateAsync(shopId),
     rejectShop: (shopId: string, reason: string) =>
       rejectMutation.mutateAsync({ shopId, reason }),
-    suspendShop: (shopId: string, reason: string) =>
-      suspendMutation.mutateAsync({ shopId, reason }),
+    suspendShop: (shopId: string, reason: 'commission_overdue' | 'admin', note?: string) =>
+      suspendMutation.mutateAsync({ shopId, reason, note }),
     unsuspendShop: (shopId: string) => unsuspendMutation.mutateAsync(shopId),
   };
 }

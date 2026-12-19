@@ -115,6 +115,7 @@ export interface ShopSuspensionAuditRow {
   shopId: string;
   adminId: string | null;
   reason: string;
+  note?: string | null;
   action: 'suspended' | 'reactivated';
   createdAt: string;
 }

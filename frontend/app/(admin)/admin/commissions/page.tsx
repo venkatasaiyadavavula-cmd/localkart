@@ -49,6 +49,7 @@ import { AdminPagination } from '@/components/admin/admin-pagination';
 import { formatPrice, formatDate } from '@/lib/utils';
 import type { AdminCommissionBill } from '@/types/api';
 import { whatsappReminderUrl } from '@/lib/commission-ui';
+import { ShopSuspensionDialog, type ManualSuspensionReason } from '@/components/admin/shop-suspension-dialog';
 
 const statusColors: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-800',
@@ -66,6 +67,9 @@ export default function AdminCommissionsPage() {
   const [showMarkPaidDialog, setShowMarkPaidDialog] = useState(false);
   const [confirmGenerate, setConfirmGenerate] = useState(false);
   const [confirmFines, setConfirmFines] = useState(false);
+  const [suspensionTarget, setSuspensionTarget] = useState<{ shopId: string; shopName: string; shopStatus: string } | null>(null);
+  const [suspensionError, setSuspensionError] = useState('');
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
 
   const billParams = useMemo(
     () => ({ status: statusFilter, page, limit: 20 }),
@@ -88,19 +92,38 @@ export default function AdminCommissionsPage() {
   } = useAdminCommissions(billParams);
 
   const changeShopSuspension = async (seller: { shopId: string; shopName: string; shopStatus: string }) => {
-    const suspended = seller.shopStatus === 'suspended';
-    const action = suspended ? 'reactivate' : 'suspend';
-    if (!window.confirm(`${suspended ? 'Reactivate' : 'Suspend'} ${seller.shopName}?`)) return;
+    if (seller.shopStatus !== 'suspended') {
+      setSuspensionError('');
+      setSuspensionTarget(seller);
+      return;
+    }
+    if (!window.confirm(`Reactivate ${seller.shopName}?`)) return;
     try {
-      await apiClient.post(`/commission/admin/shops/${seller.shopId}/${action}`, {});
-      toast.success(suspended ? 'Shop reactivated.' : 'Shop suspended.');
+      await apiClient.post(`/commission/admin/shops/${seller.shopId}/reactivate`, {});
+      toast.success('Shop reactivated.');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin', 'commission-summary'] }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'commission-bills'] }),
       ]);
-    } catch {
-      toast.error(suspended ? 'Failed to reactivate shop.' : 'Failed to suspend shop.');
-    }
+    } catch { toast.error('Failed to reactivate shop.'); }
+  };
+
+  const submitSuspension = async (reason: ManualSuspensionReason, note?: string) => {
+    if (!suspensionTarget) return;
+    setSuspensionBusy(true);
+    setSuspensionError('');
+    try {
+      await apiClient.post(`/commission/admin/shops/${suspensionTarget.shopId}/suspend`, { reason, note });
+      toast.success('Shop suspended.');
+      setSuspensionTarget(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'commission-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'commission-bills'] }),
+      ]);
+    } catch (error: any) {
+      const message = error?.response?.data?.message;
+      setSuspensionError(Array.isArray(message) ? message.join(' ') : message || 'Could not suspend this shop. Choose “Other (admin must reopen)” if there is nothing to pay.');
+    } finally { setSuspensionBusy(false); }
   };
 
   const openMarkPaid = (bill: AdminCommissionBill) => {
@@ -272,7 +295,7 @@ export default function AdminCommissionsPage() {
                 <TableRow><TableCell colSpan={6} className="h-20 text-center text-muted-foreground">No unbilled delivered-order commission.</TableCell></TableRow>
               ) : summary?.accruedBySeller.map((seller) => (
                 <TableRow key={seller.shopId}>
-                  <TableCell className="font-medium">{seller.shopName}</TableCell>
+                  <TableCell className="font-medium">{seller.shopName}{seller.shopStatus === 'suspended' && <p className="mt-1 text-xs font-normal text-muted-foreground">Suspended: {seller.suspensionReason === 'commission_overdue' ? 'Unpaid commission' : 'Other (admin must reopen)'}</p>}</TableCell>
                   <TableCell>{seller.sellerName || '—'}</TableCell>
                   <TableCell>{seller.sellerPhone || '—'}</TableCell>
                   <TableCell className="text-right">{seller.orderCount}</TableCell>
@@ -313,8 +336,8 @@ export default function AdminCommissionsPage() {
 
       <Card>
         <CardHeader><CardTitle>Shop suspension audit log</CardTitle></CardHeader>
-        <CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Shop ID</TableHead><TableHead>Action</TableHead><TableHead>Reason</TableHead><TableHead>Admin ID</TableHead></TableRow></TableHeader><TableBody>
-          {(summary?.suspensionAudit ?? []).length === 0 ? <TableRow><TableCell colSpan={5} className="h-16 text-center text-muted-foreground">No suspension changes recorded.</TableCell></TableRow> : summary?.suspensionAudit.map((entry) => <TableRow key={entry.id}><TableCell>{formatDate(entry.createdAt)}</TableCell><TableCell className="font-mono text-xs">{entry.shopId}</TableCell><TableCell>{entry.action}</TableCell><TableCell>{entry.reason}</TableCell><TableCell className="font-mono text-xs">{entry.adminId ?? 'Automatic'}</TableCell></TableRow>)}
+        <CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Shop ID</TableHead><TableHead>Action</TableHead><TableHead>Reason</TableHead><TableHead>Note</TableHead><TableHead>Admin ID</TableHead></TableRow></TableHeader><TableBody>
+          {(summary?.suspensionAudit ?? []).length === 0 ? <TableRow><TableCell colSpan={6} className="h-16 text-center text-muted-foreground">No suspension changes recorded.</TableCell></TableRow> : summary?.suspensionAudit.map((entry) => <TableRow key={entry.id}><TableCell>{formatDate(entry.createdAt)}</TableCell><TableCell className="font-mono text-xs">{entry.shopId}</TableCell><TableCell>{entry.action}</TableCell><TableCell>{entry.reason === 'commission_overdue' ? 'Unpaid commission' : 'Other (admin must reopen)'}</TableCell><TableCell>{entry.note || '—'}</TableCell><TableCell className="font-mono text-xs">{entry.adminId ?? 'Automatic'}</TableCell></TableRow>)}
         </TableBody></Table></CardContent>
       </Card>
 
@@ -509,6 +532,15 @@ export default function AdminCommissionsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ShopSuspensionDialog
+        open={!!suspensionTarget}
+        onOpenChange={(open) => { if (!open) setSuspensionTarget(null); }}
+        shopName={suspensionTarget?.shopName ?? ''}
+        busy={suspensionBusy}
+        error={suspensionError}
+        onConfirm={submitSuspension}
+      />
     </div>
   );
 }

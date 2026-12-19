@@ -137,8 +137,8 @@ export class AdminController {
   }
 
   @Put('shops/:id/suspend')
-  async suspendShop(@CurrentUser() admin: any, @Param('id') id: string, @Body('reason') reason: string) {
-    return this.moderationService.suspendShop(id, reason, admin.id);
+  async suspendShop(@CurrentUser() admin: any, @Param('id') id: string, @Body() body: { reason: import('../../core/entities/shop.entity').ShopSuspensionReason; note?: string }) {
+    return this.moderationService.suspendShop(id, body?.reason, admin.id, body?.note);
   }
 
   @Put('shops/:id/unsuspend')
