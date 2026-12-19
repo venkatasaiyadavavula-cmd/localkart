@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Shop, ShopStatus } from '../../core/entities/shop.entity';
+import { applyShopOrderableAndVisible } from '../../core/utils/shop-availability.util';
 import { NearbyShopsDto } from './dto/nearby-shops.dto';
 import { enrichShopWithHoursStatus } from '../../core/utils/shop-hours.util';
 import {
@@ -42,9 +43,6 @@ export class LocationService {
 
   const queryBuilder = this.shopRepository
     .createQueryBuilder('shop')
-    .where('shop.status = :status', {
-      status: ShopStatus.APPROVED,
-    })
     .andWhere(
       `ST_DWithin(
         shop.location,
@@ -68,6 +66,7 @@ export class LocationService {
         productStatus: 'approved',
       },
     );
+  applyShopOrderableAndVisible(queryBuilder, 'shop');
 
   if (categoryType) {
     queryBuilder.andWhere(
@@ -139,7 +138,6 @@ export class LocationService {
 
     const queryBuilder = this.shopRepository
       .createQueryBuilder('shop')
-      .where('shop.status = :status', { status: ShopStatus.APPROVED })
       .andWhere(
         `ST_DWithin(
           shop.location,
@@ -148,6 +146,7 @@ export class LocationService {
         )`,
         { longitude, latitude, radius },
       );
+    applyShopOrderableAndVisible(queryBuilder, 'shop');
 
     if (query) {
       queryBuilder.andWhere('(shop.name ILIKE :query OR shop.description ILIKE :query)', {
@@ -180,10 +179,11 @@ export class LocationService {
    * షాపులు ఉన్న నగరాల జాబితాను ఇస్తుంది
    */
   async getAvailableCities() {
-    const result = await this.shopRepository
+    const queryBuilder = this.shopRepository
       .createQueryBuilder('shop')
-      .select('DISTINCT shop.city', 'city')
-      .where('shop.status = :status', { status: ShopStatus.APPROVED })
+      .select('DISTINCT shop.city', 'city');
+    applyShopOrderableAndVisible(queryBuilder, 'shop');
+    const result = await queryBuilder
       .orderBy('city', 'ASC')
       .getRawMany();
 
@@ -194,13 +194,12 @@ export class LocationService {
    * ఒక నగరంలోని పిన్‌కోడ్‌లను ఇస్తుంది
    */
   async getPincodesByCity(city: string) {
-    const result = await this.shopRepository
+    const queryBuilder = this.shopRepository
       .createQueryBuilder('shop')
       .select('DISTINCT shop.pincode', 'pincode')
-      .where('shop.city = :city', { city })
-      .andWhere('shop.status = :status', { status: ShopStatus.APPROVED })
-      .orderBy('pincode', 'ASC')
-      .getRawMany();
+      .where('shop.city = :city', { city });
+    applyShopOrderableAndVisible(queryBuilder, 'shop');
+    const result = await queryBuilder.orderBy('pincode', 'ASC').getRawMany();
 
     return result.map((r) => r.pincode);
   }
@@ -234,7 +233,7 @@ export class LocationService {
       throw new BadRequestException('Latitude and longitude are required');
     }
 
-    const result = await this.shopRepository
+    const queryBuilder = this.shopRepository
       .createQueryBuilder('shop')
       .select('COUNT(*)', 'count')
       .addSelect(
@@ -244,7 +243,6 @@ export class LocationService {
         ))`,
         'minDistance',
       )
-      .where('shop.status = :status', { status: ShopStatus.APPROVED })
       .andWhere(
         `ST_DWithin(
           shop.location,
@@ -252,8 +250,9 @@ export class LocationService {
           :radius * 1000
         )`,
         { lng, lat, radius },
-      )
-      .getRawOne();
+      );
+    applyShopOrderableAndVisible(queryBuilder, 'shop');
+    const result = await queryBuilder.getRawOne();
 
     const shopsCount = parseInt(result.count, 10);
     const rawMinDistance = result.minDistance ?? result.mindistance;

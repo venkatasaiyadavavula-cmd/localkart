@@ -21,6 +21,7 @@ export interface CartItem {
   maxQuantity: number;
   slug?: string;
   categoryType?: string;
+  shopOrderableAndVisible?: boolean;
 }
 
 interface CartStore {

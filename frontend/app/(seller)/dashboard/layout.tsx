@@ -66,15 +66,6 @@ export default async function SellerDashboardLayout({
     );
   }
 
-  if (shopStatus === 'suspended') {
-    authTrace('seller-layout', { action: 'suspended-screen', shopStatus });
-    return (
-      <div className="flex min-h-screen bg-muted/20">
-        <SellerShopStatusScreen initialStatus="suspended" shopName={shopName} />
-      </div>
-    );
-  }
-
   return (
     <SellerSuspendedGate>
       <div className="flex min-h-screen bg-muted/20">

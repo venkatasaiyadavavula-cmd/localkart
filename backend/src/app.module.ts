@@ -39,6 +39,7 @@ import { VideoUploadCharge } from './core/entities/video-upload-charge.entity';
 import { AdCampaignCharge } from './core/entities/ad-campaign-charge.entity';
 import { ProductVariant } from './core/entities/product-variant.entity';
 import { AdminPasswordResetAudit } from './core/entities/admin-password-reset-audit.entity';
+import { ShopSuspensionAudit } from './core/entities/shop-suspension-audit.entity';
 
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -82,7 +83,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
           User, Shop, Product, Category, Order, OrderItem,
           Subscription, Transaction, ReturnRequest, SponsoredProduct,
           DailyOffer, Review, ReviewHelpfulVote, Wishlist, ProductLike, SavedAddress, StaffMember, CommissionBill,
-          FeaturedVideo, VideoUploadCharge, AdCampaignCharge, ProductVariant, AdminPasswordResetAudit,
+          FeaturedVideo, VideoUploadCharge, AdCampaignCharge, ProductVariant, AdminPasswordResetAudit, ShopSuspensionAudit,
         ],
         synchronize: false,
         migrations: [], // Migrations are loaded only by the CLI data source.

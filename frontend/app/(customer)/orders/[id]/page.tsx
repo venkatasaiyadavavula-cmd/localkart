@@ -153,7 +153,7 @@ export default function OrderDetailPage() {
           <Card>
             <CardContent className="p-6">
               <h2 className="font-heading text-lg font-semibold">Order Progress</h2>
-              <div className="mt-3"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} /></div>
+              <div className="mt-3"><CustomerOrderStatus status={order.status} reason={order.sellerReasonCode} cancellationReason={order.cancellationReason} /></div>
               <div className="mt-6">
                 <OrderProgress status={order.status} reason={order.sellerReasonCode} />
               </div>

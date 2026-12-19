@@ -212,7 +212,7 @@ export default function CommissionPage() {
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { label: 'Total Pending', value: formatPrice(totalPending), color: '#DC2626', bg: '#FEF2F2', icon: IndianRupee },
+          { label: 'Unpaid bills total', value: formatPrice(totalPending), color: '#DC2626', bg: '#FEF2F2', icon: IndianRupee },
           { label: 'Unpaid Bills',  value: unpaidBills.length,        color: '#D97706', bg: '#FFFBEB', icon: Clock },
           { label: 'Paid Bills',    value: paidBills.length,          color: '#059669', bg: '#ECFDF5', icon: CheckCircle2 },
         ].map(({ label, value, color, bg, icon: Icon }) => (

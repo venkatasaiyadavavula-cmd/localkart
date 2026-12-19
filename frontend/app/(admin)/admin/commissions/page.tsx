@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiClient } from '@/lib/api/client';
 import { AlertTriangle, CalendarClock, IndianRupee, RefreshCw, Wrench, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -55,6 +57,7 @@ const statusColors: Record<string, string> = {
 };
 
 export default function AdminCommissionsPage() {
+  const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<AdminBillStatusFilter>('all');
   const [page, setPage] = useState(1);
   const [selectedBill, setSelectedBill] = useState<AdminCommissionBill | null>(null);
@@ -83,6 +86,22 @@ export default function AdminCommissionsPage() {
     isGeneratingBills,
     isApplyingFines,
   } = useAdminCommissions(billParams);
+
+  const changeShopSuspension = async (seller: { shopId: string; shopName: string; shopStatus: string }) => {
+    const suspended = seller.shopStatus === 'suspended';
+    const action = suspended ? 'reactivate' : 'suspend';
+    if (!window.confirm(`${suspended ? 'Reactivate' : 'Suspend'} ${seller.shopName}?`)) return;
+    try {
+      await apiClient.post(`/commission/admin/shops/${seller.shopId}/${action}`, {});
+      toast.success(suspended ? 'Shop reactivated.' : 'Shop suspended.');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'commission-summary'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'commission-bills'] }),
+      ]);
+    } catch {
+      toast.error(suspended ? 'Failed to reactivate shop.' : 'Failed to suspend shop.');
+    }
+  };
 
   const openMarkPaid = (bill: AdminCommissionBill) => {
     setSelectedBill(bill);
@@ -247,10 +266,10 @@ export default function AdminCommissionsPage() {
         <CardHeader><CardTitle>Accrued commission by seller</CardTitle></CardHeader>
         <CardContent className="p-0">
           <Table>
-            <TableHeader><TableRow><TableHead>Shop</TableHead><TableHead>Seller</TableHead><TableHead>Phone</TableHead><TableHead className="text-right">Delivered orders</TableHead><TableHead className="text-right">Not billed</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Shop</TableHead><TableHead>Seller</TableHead><TableHead>Phone</TableHead><TableHead className="text-right">Delivered orders</TableHead><TableHead className="text-right">Not billed</TableHead><TableHead>Shop access</TableHead></TableRow></TableHeader>
             <TableBody>
               {(summary?.accruedBySeller ?? []).length === 0 ? (
-                <TableRow><TableCell colSpan={5} className="h-20 text-center text-muted-foreground">No unbilled delivered-order commission.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="h-20 text-center text-muted-foreground">No unbilled delivered-order commission.</TableCell></TableRow>
               ) : summary?.accruedBySeller.map((seller) => (
                 <TableRow key={seller.shopId}>
                   <TableCell className="font-medium">{seller.shopName}</TableCell>
@@ -258,6 +277,7 @@ export default function AdminCommissionsPage() {
                   <TableCell>{seller.sellerPhone || '—'}</TableCell>
                   <TableCell className="text-right">{seller.orderCount}</TableCell>
                   <TableCell className="text-right font-semibold">{formatPrice(seller.commissionAmount)}</TableCell>
+                  <TableCell><Button size="sm" variant="outline" onClick={() => changeShopSuspension(seller)}>{seller.shopStatus === 'suspended' ? 'Reactivate' : 'Suspend'}</Button></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -289,6 +309,13 @@ export default function AdminCommissionsPage() {
             </TableBody>
           </Table>
         </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Shop suspension audit log</CardTitle></CardHeader>
+        <CardContent className="p-0"><Table><TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Shop ID</TableHead><TableHead>Action</TableHead><TableHead>Reason</TableHead><TableHead>Admin ID</TableHead></TableRow></TableHeader><TableBody>
+          {(summary?.suspensionAudit ?? []).length === 0 ? <TableRow><TableCell colSpan={5} className="h-16 text-center text-muted-foreground">No suspension changes recorded.</TableCell></TableRow> : summary?.suspensionAudit.map((entry) => <TableRow key={entry.id}><TableCell>{formatDate(entry.createdAt)}</TableCell><TableCell className="font-mono text-xs">{entry.shopId}</TableCell><TableCell>{entry.action}</TableCell><TableCell>{entry.reason}</TableCell><TableCell className="font-mono text-xs">{entry.adminId ?? 'Automatic'}</TableCell></TableRow>)}
+        </TableBody></Table></CardContent>
       </Card>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

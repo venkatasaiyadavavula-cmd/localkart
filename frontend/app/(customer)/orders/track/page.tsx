@@ -267,7 +267,7 @@ function TrackOrderContent() {
           connected={connected}
           reason={sellerReason}
         />
-        {orderStatus !== 'confirmed' && <CustomerOrderStatus status={orderStatus} reason={sellerReason} showMessage={orderStatus !== 'rejected' && !(orderStatus === 'cancelled' && sellerReason === 'SELLER_NO_RESPONSE')} />}
+        {orderStatus !== 'confirmed' && <CustomerOrderStatus status={orderStatus} reason={sellerReason} cancellationReason={order?.cancellationReason} showMessage={orderStatus !== 'rejected' && !(orderStatus === 'cancelled' && sellerReason === 'SELLER_NO_RESPONSE')} />}
         {isOutForDelivery && <DeliveryCode code={order.deliveryOtp} />}
 
         {/* Delivered celebration */}

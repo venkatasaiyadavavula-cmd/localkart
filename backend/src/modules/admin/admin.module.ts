@@ -19,6 +19,7 @@ import { SellerModule } from '../seller/seller.module';
 import { AdCampaignService } from '../seller/ad-campaign.service';
 import { StaffMember } from '../../core/entities/staff-member.entity';
 import { AdminPasswordResetAudit } from '../../core/entities/admin-password-reset-audit.entity';
+import { ShopSuspensionAudit } from '../../core/entities/shop-suspension-audit.entity';
 import { AdminPasswordResetService } from './admin-password-reset.service';
 
 @Module({
@@ -34,6 +35,7 @@ import { AdminPasswordResetService } from './admin-password-reset.service';
       Category,
       StaffMember,
       AdminPasswordResetAudit,
+      ShopSuspensionAudit,
     ]),
     NotificationsModule,
     CommissionRatesModule,

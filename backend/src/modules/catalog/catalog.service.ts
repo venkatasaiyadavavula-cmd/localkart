@@ -11,6 +11,7 @@ import slugify from 'slugify';
 import { Product, ProductStatus, ProductCategoryType } from '../../core/entities/product.entity';
 import { Category } from '../../core/entities/category.entity';
 import { Shop, ShopStatus } from '../../core/entities/shop.entity';
+import { isShopOrderableAndVisible, shopOrderableAndVisibleWhere } from '../../core/utils/shop-availability.util';
 import { Subscription, SubscriptionPlan, SubscriptionStatus } from '../../core/entities/subscription.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -60,6 +61,7 @@ export class CatalogService {
 
     const where: FindOptionsWhere<Product> = {
       status: ProductStatus.APPROVED,
+      shop: shopOrderableAndVisibleWhere(),
     };
 
     if (categoryType) where.categoryType = categoryType;
@@ -94,10 +96,10 @@ export class CatalogService {
 
   async getProductBySlug(slug: string) {
     const product = await this.productRepository.findOne({
-      where: { slug, status: ProductStatus.APPROVED },
+      where: { slug, status: ProductStatus.APPROVED, shop: shopOrderableAndVisibleWhere() },
       relations: ['shop', 'category'],
     });
-    if (!product) {
+    if (!product || !isShopOrderableAndVisible(product.shop)) {
       throw new NotFoundException('Product not found');
     }
     // Increment view count
@@ -127,9 +129,9 @@ export class CatalogService {
 
   async getShopProducts(shopId: string, query: SearchQueryDto) {
     const shop = await this.shopRepository.findOne({
-      where: { id: shopId, status: ShopStatus.APPROVED },
+      where: { id: shopId },
     });
-    if (!shop) {
+    if (!shop || !isShopOrderableAndVisible(shop)) {
       throw new NotFoundException('Shop not found');
     }
     return this.getProducts({ ...query, shopId });

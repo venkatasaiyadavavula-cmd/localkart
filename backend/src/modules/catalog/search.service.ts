@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
-import { Shop } from '../../core/entities/shop.entity';
+import { applyShopOrderableAndVisible } from '../../core/utils/shop-availability.util';
 
 @Injectable()
 export class SearchService {
@@ -16,8 +16,8 @@ export class SearchService {
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.shop', 'shop')
       .leftJoinAndSelect('product.category', 'category')
-      .where('product.status = :status', { status: ProductStatus.APPROVED })
-      .andWhere('shop.status = :shopStatus', { shopStatus: 'approved' });
+      .where('product.status = :status', { status: ProductStatus.APPROVED });
+    applyShopOrderableAndVisible(qb, 'shop');
 
     if (query) {
       qb.andWhere(
@@ -55,6 +55,7 @@ export class SearchService {
       .where('product.isSponsored = :isSponsored', { isSponsored: true })
       .andWhere('product.status = :status', { status: ProductStatus.APPROVED })
       .andWhere('product.sponsoredUntil > :now', { now: new Date() });
+    applyShopOrderableAndVisible(qb, 'shop');
 
     if (userLat && userLng) {
       qb.addSelect(
@@ -78,9 +79,9 @@ export class SearchService {
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.shop', 'shop')
       .where('product.status = :status', { status: ProductStatus.APPROVED })
-      .andWhere('shop.status = :shopStatus', { shopStatus: 'approved' })
       .andWhere('product.images IS NOT NULL')
       .andWhere("product.images::text != '[]'");
+    applyShopOrderableAndVisible(qb, 'shop');
 
     if (categoryType) {
       qb.andWhere('product.categoryType = :categoryType', { categoryType });

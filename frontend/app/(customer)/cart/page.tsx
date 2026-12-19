@@ -47,7 +47,9 @@ export default function CartPage() {
 
   // Get shop details from first item
   const shopId = items[0]?.shopId;
-  const { data: shopDetails } = useShop(shopId);
+  const { data: shopDetails, isLoading: isShopLoading } = useShop(shopId);
+  const shopUnavailable = items.some((item) => item.shopOrderableAndVisible === false)
+    || (!!shopId && !isShopLoading && !shopDetails);
 
   const handleUpdateQuantity = async (productId: string, newQuantity: number) => {
     if (newQuantity < 1) return;
@@ -127,6 +129,12 @@ export default function CartPage() {
       <h1 className="font-heading text-2xl font-bold text-foreground sm:text-3xl">
         Shopping Cart ({totalItems} {totalItems === 1 ? 'item' : 'items'})
       </h1>
+
+      {shopUnavailable && (
+        <div role="alert" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-950">
+          This shop is temporarily unavailable. Remove its items from your cart before checkout.
+        </div>
+      )}
 
       {/* Shop Status Banner */}
       {shopDetails && (
@@ -299,6 +307,7 @@ export default function CartPage() {
                 className="mt-6 w-full"
                 size="lg"
                 onClick={handleCheckout}
+                disabled={shopUnavailable}
               >
                 Proceed to Checkout
                 <ArrowRight className="ml-2 h-4 w-4" />

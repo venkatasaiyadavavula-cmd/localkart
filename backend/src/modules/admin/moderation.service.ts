@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Brackets } from 'typeorm';
-import { Shop, ShopStatus, ManualOverride } from '../../core/entities/shop.entity';
+import { Shop, ShopStatus, ManualOverride, ShopSuspensionReason } from '../../core/entities/shop.entity';
+import { ShopSuspensionAudit } from '../../core/entities/shop-suspension-audit.entity';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -13,6 +14,8 @@ export class ModerationService {
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
     private readonly notificationsService: NotificationsService,
+    @Optional() @InjectRepository(ShopSuspensionAudit)
+    private readonly suspensionAuditRepository?: Repository<ShopSuspensionAudit>,
   ) {}
 
   async getPendingShops(page: number, limit: number, search?: string) {
@@ -100,7 +103,7 @@ export class ModerationService {
     return shop;
   }
 
-  async suspendShop(id: string, reason: string) {
+  async suspendShop(id: string, reason: string, adminId?: string) {
     const shop = await this.shopRepository.findOne({
       where: { id },
       relations: ['owner'],
@@ -111,7 +114,10 @@ export class ModerationService {
     }
 
     shop.status = ShopStatus.SUSPENDED;
+    shop.suspensionReason = ShopSuspensionReason.ADMIN;
+    shop.suspendedAt = new Date();
     await this.shopRepository.save(shop);
+    await this.suspensionAuditRepository?.save({ shopId: shop.id, adminId: adminId ?? null, reason: ShopSuspensionReason.ADMIN, action: 'suspended' });
 
     await this.notificationsService.sendSellerNotification(
       shop.ownerId,
@@ -123,7 +129,7 @@ export class ModerationService {
     return shop;
   }
 
-  async unsuspendShop(id: string) {
+  async unsuspendShop(id: string, adminId?: string) {
     const shop = await this.shopRepository.findOne({
       where: { id },
       relations: ['owner'],
@@ -137,8 +143,12 @@ export class ModerationService {
       throw new BadRequestException('Only suspended shops can be unsuspended');
     }
 
+    const suspensionReason = shop.suspensionReason ?? ShopSuspensionReason.ADMIN;
     shop.status = ShopStatus.APPROVED;
+    shop.suspensionReason = null;
+    shop.suspendedAt = null;
     await this.shopRepository.save(shop);
+    await this.suspensionAuditRepository?.save({ shopId: shop.id, adminId: adminId ?? null, reason: suspensionReason, action: 'reactivated' });
 
     await this.notificationsService.sendSellerNotification(
       shop.ownerId,

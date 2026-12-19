@@ -11,7 +11,7 @@ import { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../core/ent
 import { ReturnRequest } from '../../core/entities/return-request.entity';
 import { OrderItem } from '../../core/entities/order-item.entity';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
-import { Shop, ShopStatus } from '../../core/entities/shop.entity';
+import { Shop } from '../../core/entities/shop.entity';
 import { User, UserRole } from '../../core/entities/user.entity';
 import { SavedAddress, AddressType } from '../../core/entities/saved-address.entity';
 import { Transaction, TransactionStatus, TransactionType } from '../../core/entities/transaction.entity';
@@ -29,6 +29,7 @@ import { ProductCategoryType } from '../../core/entities/product.entity';
 import { FALLBACK_COMMISSION_RATE } from '../../core/constants/commission-rates.constant';
 import { generateOrderNumber, generateOtp } from '../../core/utils/helpers';
 import { isShopCurrentlyOpen, getShopHoursStatus } from '../../core/utils/shop-hours.util';
+import { isShopOrderableAndVisible, shopOrderableAndVisibleWhere } from '../../core/utils/shop-availability.util';
 import { assertScopedResourceAccess } from '../../core/utils/scoped-access.util';
 import {
   isSellerRejectionReason,
@@ -223,10 +224,10 @@ export class OrdersService {
 
     const shopId = cart.items[0].shopId;
     const shop = await this.shopRepository.findOne({
-      where: { id: shopId, status: ShopStatus.APPROVED },
+      where: { id: shopId, ...shopOrderableAndVisibleWhere() },
     });
-    if (!shop) {
-      throw new BadRequestException('Shop is not available');
+    if (!shop || !isShopOrderableAndVisible(shop)) {
+      throw new BadRequestException('This shop is temporarily unavailable');
     }
 
     const isOpen = isShopCurrentlyOpen(shop);
@@ -658,6 +659,7 @@ export class OrdersService {
     await queryRunner.connect();
     await queryRunner.startTransaction();
     let expired = false;
+    let unavailable = false;
     let committed = false;
     try {
       const manager = queryRunner.manager;
@@ -677,7 +679,13 @@ export class OrdersService {
       }
       if (!this.isWaiting(order)) throw new BadRequestException('This order is no longer waiting for a seller response.');
       const now = new Date();
-      if (order.sellerResponseDeadline && new Date(order.sellerResponseDeadline).getTime() <= now.getTime()) {
+      if (dto.status === OrderStatus.CONFIRMED && !isShopOrderableAndVisible(order.shop)) {
+        order.status = OrderStatus.CANCELLED;
+        order.cancellationReason = 'This shop is temporarily unavailable';
+        order.cancelledAt = now;
+        await this.restoreStockOnce(manager, order);
+        unavailable = true;
+      } else if (order.sellerResponseDeadline && new Date(order.sellerResponseDeadline).getTime() <= now.getTime()) {
         order.status = OrderStatus.CANCELLED;
         order.cancelledAt = now;
         order.sellerReasonCode = SellerOrderReasonCode.SELLER_NO_RESPONSE;
@@ -706,6 +714,7 @@ export class OrdersService {
       delete order.deliveryOtp;
       if (order.customer) delete order.customer.password;
       if (expired) throw new BadRequestException('The seller response window has ended. This order was cancelled.');
+      if (unavailable) throw new BadRequestException('This shop is temporarily unavailable. The order was cancelled.');
       return this.formatOrderResponse(order);
     } catch (error) {
       if (!committed) await queryRunner.rollbackTransaction();
