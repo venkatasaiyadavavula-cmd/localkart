@@ -24,7 +24,7 @@ import { razorpayReceipt } from './razorpay-receipt.util';
 import { commissionBillTotalDue } from './commission-bill-total.util';
 import {
   COMMISSION_TIME_ZONE, WEEKLY_BILL_CRON, DAILY_COMMISSION_MAINTENANCE_CRON,
-  FINE_PER_DAY, SUSPEND_AFTER_OVERDUE_DAYS,
+  FINE_PER_DAY, SUSPEND_AFTER_OVERDUE_DAYS, isCommissionAutoSuspendEnabled, shouldAutoSuspendCommission,
 } from './commission.constants';
 import {
   getBillingWindowForBillDate, getMostRecentFriday, getBillDateForDeliveredAt, addIstCalendarDays, getCurrentBillingWindow,
@@ -78,7 +78,7 @@ export class CommissionService {
       .filter(({ daysLate }) => daysLate >= 1 && daysLate <= 4)
       .sort((a, b) => b.daysLate - a.daysLate);
     return {
-      enabled: process.env.COMMISSION_AUTO_SUSPEND_ENABLED?.trim().toLowerCase() === 'true',
+      enabled: isCommissionAutoSuspendEnabled(),
       suspended: shop?.status === ShopStatus.SUSPENDED,
       suspensionReason: shop?.suspensionReason ?? null,
       willSuspendInDays: candidates.length ? 5 - candidates[0].daysLate : null,
@@ -163,10 +163,10 @@ export class CommissionService {
       const current = shopDaysLate.get(shop.id);
       if (!current || current.daysLate < daysLate) shopDaysLate.set(shop.id, { shop, daysLate });
     }
-    const enabled = process.env.COMMISSION_AUTO_SUSPEND_ENABLED?.trim().toLowerCase() === 'true';
+    const enabled = isCommissionAutoSuspendEnabled();
     for (const { shop, daysLate } of shopDaysLate.values()) {
       if (!enabled) this.logger.log(`COMMISSION_AUTO_SUSPEND_ENABLED=false; shop ${shop.id} (${shop.name}) would be suspended for overdue commission (${daysLate} days late).`);
-      else if (enabled && daysLate > SUSPEND_AFTER_OVERDUE_DAYS) await this.suspendShopForCommission(shop, null, now);
+      else if (shouldAutoSuspendCommission(daysLate)) await this.suspendShopForCommission(shop, null, now);
     }
   }
 

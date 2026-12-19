@@ -8,6 +8,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './core/filters/http-exception.filter';
 import { QA_THROTTLE_BYPASS_HEADER } from './core/constants/qa-throttle.constants';
+import { isCommissionAutoSuspendEnabled } from './modules/payments/commission.constants';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
@@ -29,6 +30,7 @@ async function bootstrap() {
   }
 
   const app = await NestFactory.create(AppModule, { httpsOptions, rawBody: true });
+  logger.log(`Commission auto-suspend: ${isCommissionAutoSuspendEnabled() ? 'ENABLED' : 'DISABLED'}`);
   
   app.use(helmet({
     contentSecurityPolicy: false, // API-only; CSP set by frontend

@@ -10,13 +10,14 @@ import {
   getBillingWindowForBillDate,
   getBillDateForDeliveredAt,
 } from './commission-week.util';
-import { COMMISSION_AUTO_SUSPEND_ENABLED, FINE_PER_DAY, SUSPEND_AFTER_OVERDUE_DAYS, WEEKLY_BILL_CRON, COMMISSION_TIME_ZONE, shouldAutoSuspendCommission } from './commission.constants';
+import { isCommissionAutoSuspendEnabled, FINE_PER_DAY, SUSPEND_AFTER_OVERDUE_DAYS, WEEKLY_BILL_CRON, COMMISSION_TIME_ZONE, shouldAutoSuspendCommission } from './commission.constants';
 import {
   formatDryRunReport,
   previewMergeDailyBillsIntoWeekly,
 } from './merge-daily-bills.util';
 
 describe('commission-week.util', () => {
+  beforeEach(() => { delete process.env.COMMISSION_AUTO_SUSPEND_ENABLED; });
   it('Saturday 2025-07-12 maps to week ending Friday 2025-07-18', () => {
     const sat = new Date('2025-07-12T10:00:00+05:30');
     expect(getWeekEndingFriday(sat)).toBe('2025-07-18');
@@ -71,7 +72,7 @@ describe('commission-week.util', () => {
     expect(daysOverdueFromFridayDue(due, new Date('2025-07-21T00:00:00+05:30')) * FINE_PER_DAY).toBe(75);
     expect(daysOverdueFromFridayDue(due, new Date('2025-07-22T00:00:00+05:30')) * FINE_PER_DAY).toBe(100);
     expect(SUSPEND_AFTER_OVERDUE_DAYS).toBe(4);
-    expect(COMMISSION_AUTO_SUSPEND_ENABLED).toBe(false);
+    expect(isCommissionAutoSuspendEnabled()).toBe(false);
   });
 
   it('uses fake server clock for each fine day and keeps auto-suspension off', () => {
@@ -85,7 +86,7 @@ describe('commission-week.util', () => {
         jest.setSystemTime(new Date(`${now}T00:05:00+05:30`));
         expect(daysOverdueFromFridayDue('2025-07-18') * FINE_PER_DAY).toBe(expectedFine);
       }
-      expect(COMMISSION_AUTO_SUSPEND_ENABLED).toBe(false);
+      expect(isCommissionAutoSuspendEnabled()).toBe(false);
       expect(SUSPEND_AFTER_OVERDUE_DAYS).toBe(4);
       expect(shouldAutoSuspendCommission(5)).toBe(false);
     } finally {
