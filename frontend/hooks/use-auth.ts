@@ -43,7 +43,7 @@ interface AuthStore {
   setUser: (user: User | null) => void;
   setHasHydrated: (state: boolean) => void;
   refreshSession: () => Promise<void>;
-  changePassword: (newPassword: string) => Promise<void>;
+  changePassword: (newPassword: string, currentPassword?: string) => Promise<void>;
 }
 
 function mapProfileToUser(profile: Record<string, unknown>): User {
@@ -112,8 +112,8 @@ export const useAuthStore = create<AuthStore>()(
         }
       },
 
-      changePassword: async (newPassword) => {
-        const { data } = await apiClient.post('/auth/change-password', { newPassword }, { skipErrorToast: true, timeout: 15_000 });
+      changePassword: async (newPassword, currentPassword) => {
+        const { data } = await apiClient.post('/auth/change-password', { newPassword, currentPassword }, { skipErrorToast: true, timeout: 15_000 });
         const payload = data.data ?? data;
         if (!payload?.accessToken || !payload?.user) throw new Error('Could not save your new password.');
         localStorage.setItem('accessToken', payload.accessToken);

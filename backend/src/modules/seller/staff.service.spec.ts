@@ -97,31 +97,35 @@ describe('StaffService.staffLogin', () => {
     expect(withoutAt.token).toBe('staff-jwt');
     expect(staffRepo.findOne).toHaveBeenCalledWith({
       where: { staffId: 'sai_7032' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(staffRepo.findOne).toHaveBeenCalledWith({
+      where: { id: 'staff-1' },
       relations: ['shop'],
     });
   });
 
-  it('returns invalid password when credentials do not match', async () => {
+  it('returns the generic login failure for invalid credentials', async () => {
     (bcrypt.compare as jest.Mock).mockResolvedValue(false);
     const promise = service.staffLogin('sai_7032', 'wrong');
     await expect(promise).rejects.toThrow(UnauthorizedException);
-    await expect(promise).rejects.toThrow(/Invalid password/i);
+    await expect(promise).rejects.toThrow('Invalid credentials or too many attempts. Try again later.');
   });
 
-  it('returns inactive message when account is not active', async () => {
+  it('returns the generic login failure when account is not active', async () => {
     staffRepo.findOne.mockResolvedValue({
       ...activeStaff,
       status: StaffStatus.INACTIVE,
     });
     const promise = service.staffLogin('sai_7032', 'pass');
     await expect(promise).rejects.toThrow(UnauthorizedException);
-    await expect(promise).rejects.toThrow(/inactive/i);
+    await expect(promise).rejects.toThrow('Invalid credentials or too many attempts. Try again later.');
   });
 
-  it('returns not recognized when login ID does not exist', async () => {
+  it('returns the generic login failure when login ID does not exist', async () => {
     staffRepo.findOne.mockResolvedValue(null);
     const promise = service.staffLogin('@unknown_id', 'pass');
     await expect(promise).rejects.toThrow(UnauthorizedException);
-    await expect(promise).rejects.toThrow(/not recognized/i);
+    await expect(promise).rejects.toThrow('Invalid credentials or too many attempts. Try again later.');
   });
 });

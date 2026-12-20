@@ -17,7 +17,7 @@ import { SendOtpDto, VerifyOtpDto } from './dto/otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { WhatsappService } from '../notifications/whatsapp.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { sessionVersion, sessionVersionMatches, validNewPassword } from '../../core/utils/password-security';
+import { sessionVersion, sessionVersionMatches, validAdminPassword, validNewPassword } from '../../core/utils/password-security';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { randomInt } from 'crypto';
 
@@ -103,20 +103,46 @@ export class AuthService {
 
   async validateUser(phone: string, password: string) {
     const normalizedPhone = this.normalizePhone(phone);
+    const failureLimit = (user: User) => user.role === UserRole.ADMIN ? 3 : 5;
 
-    const user = await this.userRepository.findOne({
-      where: [
-        { phone: phone },
-        { phone: normalizedPhone },
-      ],
-    });
+    // Lock the row while checking/updating the counter so simultaneous logins cannot
+    // lose increments or race a successful reset against a failed attempt.
+    const validate = async (repo: Repository<User>) => {
+      const user = await repo.findOne({
+        where: [{ phone }, { phone: normalizedPhone }],
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) return null;
 
-    if (!user || user.isActive === false || !user.password) return null;
+      const now = Date.now();
+      const lockedUntil = user.loginLockedUntil ? new Date(user.loginLockedUntil).getTime() : 0;
+      if (lockedUntil > now) return null;
+      if (lockedUntil && lockedUntil <= now) {
+        user.failedLoginAttempts = 0;
+        user.loginLockedUntil = null;
+      }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) return null;
+      const passwordValid = !!user.password && await bcrypt.compare(password, user.password);
+      if (!passwordValid || user.isActive === false) {
+        user.failedLoginAttempts = (user.failedLoginAttempts ?? 0) + 1;
+        if (user.failedLoginAttempts >= failureLimit(user)) {
+          user.loginLockedUntil = new Date(now + 15 * 60 * 1000);
+          this.logger.warn(`Login account locked userId=${user.id} role=${user.role}`);
+        }
+        await repo.save(user);
+        return null;
+      }
 
-    return user;
+      user.failedLoginAttempts = 0;
+      user.loginLockedUntil = null;
+      await repo.save(user);
+      return user;
+    };
+
+    if (this.userRepository.manager?.transaction) {
+      return this.userRepository.manager.transaction((manager) => validate(manager.getRepository(User)));
+    }
+    return validate(this.userRepository);
   }
 
   private assertWhatsAppOtp() {
@@ -256,18 +282,27 @@ export class AuthService {
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
-    if (!validNewPassword(dto.newPassword)) {
-      throw new BadRequestException('Password must be between 6 and 50 characters.');
-    }
     const change = async (repo: Repository<User>) => {
       const user = await repo.findOne({ where: { id: userId, isActive: true }, lock: { mode: 'pessimistic_write' } });
       if (!user) throw new UnauthorizedException('User not found or inactive');
-      if (user.mustChangePassword !== true) throw new BadRequestException('No password change is required.');
-      if (dto.currentPassword && !(await bcrypt.compare(dto.currentPassword, user.password))) {
+      const isAdmin = user.role === UserRole.ADMIN;
+      if (isAdmin && !validAdminPassword(dto.newPassword)) {
+        throw new BadRequestException('Admin passwords must be 12–50 characters and include uppercase, lowercase, a number, and a symbol.');
+      }
+      if (!isAdmin && !validNewPassword(dto.newPassword)) {
+        throw new BadRequestException('Password must be between 6 and 50 characters.');
+      }
+      if (isAdmin && !dto.currentPassword) {
+        throw new BadRequestException('Current password is required.');
+      }
+      if (user.mustChangePassword !== true && !dto.currentPassword) {
+        throw new BadRequestException('Current password is required.');
+      }
+      if (dto.currentPassword && !(await bcrypt.compare(dto.currentPassword, user.password ?? ''))) {
         throw new BadRequestException('Current password is incorrect.');
       }
-      if (await bcrypt.compare(dto.newPassword, user.password)) {
-        throw new BadRequestException('New password must differ from your temporary password.');
+      if (await bcrypt.compare(dto.newPassword, user.password ?? '')) {
+        throw new BadRequestException('New password must differ from your current password.');
       }
       const password = await bcrypt.hash(dto.newPassword, 10);
       const nextVersion = sessionVersion(user.sessionVersion) + 1;

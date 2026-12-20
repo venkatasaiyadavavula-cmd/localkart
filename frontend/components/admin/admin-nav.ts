@@ -8,6 +8,7 @@ import {
   Users,
   Megaphone,
   Settings,
+  KeyRound,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -28,4 +29,5 @@ export const adminNavItems: AdminNavItem[] = [
   { icon: Users, label: 'Users', href: '/admin/users' },
   { icon: Users, label: 'Customers', href: '/admin/customers' },
   { icon: Settings, label: 'Settings', href: '/admin/settings' },
+  { icon: KeyRound, label: 'Change password', href: '/admin/change-password' },
 ];

@@ -10,10 +10,10 @@ import { safeAuthRedirect } from '@/lib/auth-routes';
 function SetPassword() {
   const router = useRouter();
   const search = useSearchParams();
-  const { changePassword, logout } = useAuthStore();
+  const { changePassword, logout, user } = useAuthStore();
 
-  return <SetNewPasswordForm onSubmit={async (newPassword) => {
-    await changePassword(newPassword);
+  return <SetNewPasswordForm adminPasswordPolicy={user?.role === 'admin'} onSubmit={async (newPassword, currentPassword) => {
+    await changePassword(newPassword, currentPassword);
     toast.success('Password updated.');
     const user = useAuthStore.getState().user;
     const redirect = safeAuthRedirect(search.get('redirect'));
