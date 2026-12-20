@@ -17,6 +17,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Public } from '../../core/decorators/public.decorator';
 import { CurrentUser } from '../../core/decorators/current-user.decorator';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { SellerConversionDto } from './dto/seller-conversion.dto';
 
 @Controller('auth')
 export class AuthController {
@@ -27,6 +28,14 @@ export class AuthController {
   @Post('register')
   async register(@Body() registerDto: RegisterDto) {
     return this.authService.register(registerDto);
+  }
+
+  @Public()
+  @Throttle({ auth: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('seller-conversion')
+  async convertCustomerToSeller(@Body() dto: SellerConversionDto) {
+    return this.authService.convertCustomerToSeller(dto.phone, dto.password, dto.confirmed);
   }
 
   @Public()

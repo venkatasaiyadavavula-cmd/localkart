@@ -49,6 +49,11 @@ export function parseAuthIntent(value: string | null | undefined): AuthIntent {
   return value === 'seller' ? 'seller' : 'customer';
 }
 
+export function getRegisterMode(searchParams: Pick<URLSearchParams, 'has' | 'get'>): 'chooser' | AuthIntent {
+  if (!searchParams.has('intent')) return 'chooser';
+  return parseAuthIntent(searchParams.get('intent'));
+}
+
 export function getAuthTheme(intent: AuthIntent) {
   if (intent === 'seller') {
     return {

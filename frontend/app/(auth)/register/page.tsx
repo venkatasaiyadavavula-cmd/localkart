@@ -10,15 +10,19 @@ import { Eye, EyeOff, User, Phone, Mail, Lock, ArrowRight, Loader2, Store, Shopp
 import { toast } from 'sonner';
 import { getApiErrorMessage } from '@/lib/api/errors';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuthStore } from '@/hooks/use-auth';
 import { AuthIntentShell } from '@/components/auth/auth-intent-shell';
 import {
   buildLoginUrl,
+  buildRegisterUrl,
   getAuthTheme,
+  getRegisterMode,
   parseAuthIntent,
   preserveAuthQuery,
+  SELLER_ONBOARDING_PATH,
 } from '@/lib/auth-routes';
 
 type RegisterFormData = RegisterWithConfirmFormValues;
@@ -26,16 +30,23 @@ type RegisterFormData = RegisterWithConfirmFormValues;
 function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const intent = parseAuthIntent(searchParams.get('intent'));
+  const registerMode = getRegisterMode(searchParams);
+  const intent = registerMode === 'chooser' ? 'customer' : registerMode;
   const theme = getAuthTheme(intent);
   const redirectParam = searchParams.get('redirect');
-  const { register: registerUser, isLoading } = useAuthStore();
+  const { register: registerUser, convertToSeller, isLoading } = useAuthStore();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [conversionRequired, setConversionRequired] = useState(false);
+  const [existingPassword, setExistingPassword] = useState('');
+  const [conversionConfirmed, setConversionConfirmed] = useState(false);
+  const [conversionError, setConversionError] = useState('');
+  const [converting, setConverting] = useState(false);
 
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerWithConfirmSchema),
@@ -49,10 +60,14 @@ function RegisterForm() {
     try {
       const { confirmPassword, ...payload } = data;
 
-      await registerUser({
+      const result = await registerUser({
         ...payload,
-        role: 'customer',
+        role: intent,
       });
+      if (intent === 'seller' && result?.conversionRequired === true) {
+        setConversionRequired(true);
+        return;
+      }
 
       toast.success('Account created! Please sign in to continue.');
       router.push(loginHref);
@@ -60,6 +75,94 @@ function RegisterForm() {
       toast.error(getApiErrorMessage(error, 'Registration failed. Please try again.'));
     }
   };
+
+  const onConvertCustomer = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setConversionError('');
+    if (!existingPassword || !conversionConfirmed) return;
+    setConverting(true);
+    try {
+      await convertToSeller(watch('phone'), existingPassword, true);
+      toast.success('Your account is ready. Set up your shop to continue.');
+      router.replace(SELLER_ONBOARDING_PATH);
+    } catch (error: unknown) {
+      setConversionError(getApiErrorMessage(error, 'Invalid credentials or too many attempts. Try again later.'));
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  if (registerMode === 'chooser') {
+    const customerHref = buildRegisterUrl({ intent: 'customer', redirect: redirectParam || undefined });
+    const sellerHref = buildRegisterUrl({ intent: 'seller', redirect: redirectParam || SELLER_ONBOARDING_PATH });
+    return (
+      <AuthIntentShell intent="customer">
+        <div className="space-y-6">
+          <div className="text-center">
+            <h1 className="text-xl font-bold sm:text-2xl">How do you want to use LocalKart?</h1>
+            <p className="mt-2 text-sm text-muted-foreground">Choose the account that fits you best.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <section className="flex min-w-0 flex-col rounded-xl border p-4 sm:p-5">
+              <ShoppingBag className="mb-3 h-6 w-6 text-primary" aria-hidden="true" />
+              <h2 className="font-semibold">Customer</h2>
+              <p className="mt-1 flex-1 text-sm text-muted-foreground">Shop from local stores near you</p>
+              <Button asChild className="mt-4 w-full whitespace-normal px-2 text-xs sm:text-sm">
+                <Link href={customerHref}>Continue as Customer</Link>
+              </Button>
+            </section>
+            <section className="flex min-w-0 flex-col rounded-xl border p-4 sm:p-5">
+              <Store className="mb-3 h-6 w-6 text-violet-600" aria-hidden="true" />
+              <h2 className="font-semibold">Seller</h2>
+              <p className="mt-1 flex-1 text-sm text-muted-foreground">Sell your products to customers nearby</p>
+              <Button asChild className="mt-4 w-full whitespace-normal px-2 text-xs sm:text-sm">
+                <Link href={sellerHref}>Continue as Seller</Link>
+              </Button>
+            </section>
+          </div>
+          <p className="text-center text-sm text-muted-foreground">
+            Already have an account?{' '}
+            <Link href={buildLoginUrl({ intent: 'customer', redirect: redirectParam || undefined })} className="font-semibold text-primary hover:underline">Log in</Link>
+          </p>
+        </div>
+      </AuthIntentShell>
+    );
+  }
+
+  if (conversionRequired) {
+    return (
+      <AuthIntentShell intent="seller">
+        <div className="space-y-5">
+          <div>
+            <h1 className="text-xl font-bold sm:text-2xl">Continue as a seller</h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              This number is registered as a customer account. Enter your password to turn it into a seller account.
+            </p>
+          </div>
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-relaxed text-amber-950">
+            After this, this number works as a seller account. To shop as a customer you will need a different number.
+          </div>
+          <form onSubmit={onConvertCustomer} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="existing-account-password">Existing account password</Label>
+              <Input id="existing-account-password" type="password" autoComplete="current-password" value={existingPassword} onChange={(event) => setExistingPassword(event.target.value)} required />
+            </div>
+            <div className="flex items-start gap-3">
+              <Checkbox id="conversion-confirmation" checked={conversionConfirmed} onCheckedChange={(checked) => setConversionConfirmed(checked === true)} className="mt-0.5" />
+              <Label htmlFor="conversion-confirmation" className="cursor-pointer text-sm font-normal leading-relaxed">I understand and want to continue.</Label>
+            </div>
+            {conversionError && <p role="alert" className="text-sm text-destructive">{conversionError}</p>}
+            <Button type="submit" className="w-full" disabled={!conversionConfirmed || !existingPassword || converting}>
+              {converting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Updating account…</> : 'Continue as Seller'}
+            </Button>
+            <button type="button" className="w-full text-sm text-muted-foreground underline" onClick={() => { setConversionRequired(false); setExistingPassword(''); setConversionConfirmed(false); }}>
+              Back to registration
+            </button>
+          </form>
+        </div>
+      </AuthIntentShell>
+    );
+  }
 
   return (
     <AuthIntentShell intent={intent}>
@@ -72,6 +175,11 @@ function RegisterForm() {
             {theme.registerHeadline}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">{theme.registerSubline}</p>
+          {intent === 'seller' && (
+            <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-left text-xs leading-relaxed text-violet-950">
+              Use your shop&apos;s phone number. One phone number can have only one account.
+            </p>
+          )}
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
@@ -79,7 +187,7 @@ function RegisterForm() {
             <Label htmlFor="name">Full Name</Label>
             <div className="relative">
               <User className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input id="name" placeholder="John Doe" className="pl-10" {...register('name')} />
+              <Input id="name" type="text" autoComplete="name" placeholder="John Doe" className="pl-10" {...register('name')} />
             </div>
             {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
           </div>
@@ -88,7 +196,7 @@ function RegisterForm() {
             <Label htmlFor="phone">Phone Number</Label>
             <div className="relative">
               <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input id="phone" type="tel" placeholder="9876543210" className="pl-10" {...register('phone')} />
+              <Input id="phone" type="tel" inputMode="numeric" autoComplete="tel" placeholder="9876543210" className="pl-10" {...register('phone')} />
             </div>
             {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
           </div>
@@ -99,7 +207,7 @@ function RegisterForm() {
             </Label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input id="email" type="email" placeholder="john@example.com" className="pl-10" {...register('email')} />
+              <Input id="email" type="email" inputMode="email" autoComplete="email" placeholder="john@example.com" className="pl-10" {...register('email')} />
             </div>
             {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
           </div>
@@ -110,6 +218,7 @@ function RegisterForm() {
               <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 id="password"
+                autoComplete="new-password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
                 className="pl-10 pr-10"
@@ -132,6 +241,7 @@ function RegisterForm() {
               <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 id="confirmPassword"
+                autoComplete="new-password"
                 type={showConfirmPassword ? 'text' : 'password'}
                 placeholder="••••••••"
                 className="pl-10 pr-10"
@@ -188,33 +298,20 @@ function RegisterForm() {
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{' '}
             <Link href={loginHref} className="font-semibold hover:underline" style={{ color: theme.accent }}>
-              Sign in
+              Log in
             </Link>
           </p>
 
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-card px-2 text-muted-foreground">or</span>
-            </div>
-          </div>
-
           <Link
-            href={intent === 'seller' ? buildLoginUrl({ intent: 'customer' }) : theme.oppositeLogin}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors hover:bg-muted/50"
+            href={intent === 'seller'
+              ? buildRegisterUrl({ intent: 'customer' })
+              : buildRegisterUrl({ intent: 'seller', redirect: SELLER_ONBOARDING_PATH })}
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center text-sm font-semibold leading-snug transition-colors hover:bg-muted/50"
           >
             {intent === 'seller' ? (
-              <>
-                <ShoppingBag className="h-4 w-4" />
-                {theme.oppositeLabel}
-              </>
+              <><ShoppingBag className="h-4 w-4 shrink-0" />Want to shop? Register as a customer</>
             ) : (
-              <>
-                <Store className="h-4 w-4" />
-                {theme.oppositeLabel}
-              </>
+              <><Store className="h-4 w-4 shrink-0" />Own a shop? Register as a seller</>
             )}
           </Link>
         </div>

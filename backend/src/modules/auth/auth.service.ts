@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -12,6 +13,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 
 import { User, UserRole } from '../../core/entities/user.entity';
+import { StaffMember } from '../../core/entities/staff-member.entity';
 import { RegisterDto } from './dto/register.dto';
 import { SendOtpDto, VerifyOtpDto } from './dto/otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -20,6 +22,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { sessionVersion, sessionVersionMatches, validAdminPassword, validNewPassword } from '../../core/utils/password-security';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { randomInt } from 'crypto';
+import { CartService } from '../cart/cart.service';
 
 @Injectable()
 export class AuthService {
@@ -31,6 +34,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly whatsappService: WhatsappService,
     private readonly notificationsService: NotificationsService,
+    @Optional() private readonly cartService?: CartService,
   ) {}
 
   // ✅ Phone normalize — 7032028503 → +917032028503
@@ -44,6 +48,19 @@ export class AuthService {
     const { phone, email, password, name, role } = registerDto;
 
     const normalizedPhone = this.normalizePhone(phone);
+
+    if (role === UserRole.SELLER) {
+      const staffAccount = await this.userRepository.manager.getRepository(StaffMember).findOne({
+        where: [{ phone }, { phone: normalizedPhone }],
+      });
+      if (staffAccount) {
+        throw new BadRequestException('User with this phone or email already exists');
+      }
+      const phoneAccount = await this.userRepository.findOne({ where: { phone: normalizedPhone } });
+      if (phoneAccount?.role === UserRole.CUSTOMER) {
+        return { conversionRequired: true };
+      }
+    }
 
     const existingUser = await this.userRepository.findOne({
       where: [{ phone: normalizedPhone }, ...(email ? [{ email }] : [])],
@@ -83,6 +100,77 @@ export class AuthService {
         role: user.role,
       },
     };
+  }
+
+  async convertCustomerToSeller(phone: string, password: string, confirmed: boolean) {
+    if (confirmed !== true) {
+      throw new BadRequestException('Confirmation is required to continue.');
+    }
+
+    const normalizedPhone = this.normalizePhone(phone);
+    const outcome = await this.userRepository.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(User);
+      const user = await repo.findOne({
+        where: { phone: normalizedPhone },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      // A staff phone belongs to the staff credential flow, not an account conversion.
+      const staffAccount = await manager.getRepository(StaffMember).findOne({
+        where: [{ phone }, { phone: normalizedPhone }],
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (staffAccount || !user || user.role !== UserRole.CUSTOMER) {
+        return { kind: 'not-convertible' as const };
+      }
+
+      const now = Date.now();
+      const lockedUntil = user.loginLockedUntil ? new Date(user.loginLockedUntil).getTime() : 0;
+      if (lockedUntil > now) return { kind: 'invalid-credentials' as const };
+      if (lockedUntil && lockedUntil <= now) {
+        user.failedLoginAttempts = 0;
+        user.loginLockedUntil = null;
+      }
+
+      const passwordValid = !!user.password && await bcrypt.compare(password, user.password);
+      if (!passwordValid || user.isActive === false) {
+        user.failedLoginAttempts = (user.failedLoginAttempts ?? 0) + 1;
+        if (user.failedLoginAttempts >= 5) {
+          user.loginLockedUntil = new Date(now + 15 * 60 * 1000);
+          this.logger.warn(`Login account locked userId=${user.id} role=${user.role}`);
+        }
+        await repo.save(user);
+        return { kind: 'invalid-credentials' as const };
+      }
+
+      if (!this.cartService) throw new Error('Cart service is unavailable');
+      await this.cartService.clearCart(user.id);
+
+      const oldRole = user.role;
+      user.role = UserRole.SELLER;
+      user.failedLoginAttempts = 0;
+      user.loginLockedUntil = null;
+      user.sessionVersion = sessionVersion(user.sessionVersion) + 1;
+      await repo.save(user);
+      return { kind: 'converted' as const, user, oldRole };
+    });
+
+    if (outcome.kind === 'not-convertible') {
+      throw new BadRequestException('User with this phone or email already exists');
+    }
+    if (outcome.kind === 'invalid-credentials') {
+      throw new UnauthorizedException('Invalid credentials or too many attempts. Try again later.');
+    }
+
+    this.logger.log(JSON.stringify({
+      event: 'customer_converted_to_seller',
+      userId: outcome.user.id,
+      oldRole: outcome.oldRole,
+      newRole: outcome.user.role,
+      at: new Date().toISOString(),
+    }));
+
+    return this.login(outcome.user);
   }
 
   async login(user: User) {
