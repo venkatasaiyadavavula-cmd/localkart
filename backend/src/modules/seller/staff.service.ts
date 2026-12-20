@@ -207,26 +207,45 @@ export class StaffService {
 
   async staffLogin(staffId: string, password: string) {
     const normalizedId = normalizeStaffLoginId(staffId);
-    const staff = await this.staffRepo.findOne({
-      where: { staffId: normalizedId },
-      relations: ['shop'],
-    });
+    const authenticate = async (repo: Repository<StaffMember>) => {
+      const staff = await repo.findOne({
+        where: { staffId: normalizedId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!staff) return null;
 
-    if (!staff) {
-      throw new UnauthorizedException('Login ID not recognized');
-    }
-    if (staff.status !== StaffStatus.ACTIVE) {
-      throw new UnauthorizedException('This account is inactive. Contact your shop owner.');
-    }
+      const now = Date.now();
+      const lockedUntil = staff.loginLockedUntil ? new Date(staff.loginLockedUntil).getTime() : 0;
+      if (lockedUntil > now) return null;
+      if (lockedUntil && lockedUntil <= now) {
+        staff.failedLoginAttempts = 0;
+        staff.loginLockedUntil = null;
+      }
 
-    const valid = await bcrypt.compare(password, staff.passwordHash);
-    if (!valid) throw new UnauthorizedException('Invalid password');
+      const valid = staff.status === StaffStatus.ACTIVE && await bcrypt.compare(password, staff.passwordHash);
+      if (!valid) {
+        staff.failedLoginAttempts = (staff.failedLoginAttempts ?? 0) + 1;
+        if (staff.failedLoginAttempts >= 5) {
+          staff.loginLockedUntil = new Date(now + 15 * 60 * 1000);
+          this.logger.warn(`Login account locked userId=${staff.id} role=staff`);
+        }
+        await repo.save(staff);
+        return null;
+      }
 
-    staff.lastLoginAt = new Date();
-    await this.staffRepo.save(staff);
+      staff.failedLoginAttempts = 0;
+      staff.loginLockedUntil = null;
+      staff.lastLoginAt = new Date();
+      await repo.save(staff);
+      return staff;
+    };
+    const staff = this.staffRepo.manager?.transaction
+      ? await this.staffRepo.manager.transaction((manager) => authenticate(manager.getRepository(StaffMember)))
+      : await authenticate(this.staffRepo);
+    if (!staff) throw new UnauthorizedException('Invalid credentials or too many attempts. Try again later.');
+    const staffWithShop = await this.staffRepo.findOne({ where: { id: staff.id }, relations: ['shop'] }) ?? staff;
 
     const permissions = resolveStaffPermissions(staff.role);
-
     const token = this.jwtService.sign({
       sub: staff.id,
       staffId: staff.staffId,
@@ -245,7 +264,7 @@ export class StaffService {
         name: staff.name,
         staffId: staff.staffId,
         role: staff.role,
-        shopName: staff.shop?.name,
+        shopName: staffWithShop.shop?.name,
         permissions,
         mustChangePassword: staff.mustChangePassword === true,
       },

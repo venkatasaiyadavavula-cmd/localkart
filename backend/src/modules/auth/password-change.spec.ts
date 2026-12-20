@@ -50,6 +50,23 @@ describe('forced password change and session versions', () => {
     expect(JSON.parse(result.refreshToken).sv).toBe(2);
   });
 
+  it('requires the current password for admin changes and revokes prior admin sessions', async () => {
+    const { user, service } = userSetup();
+    user.role = UserRole.ADMIN;
+    user.mustChangePassword = false;
+    user.password = await bcrypt.hash('ExistingAdmin1!', 10);
+    await expect(service.changePassword(user.id, { newPassword: 'NewAdminPassword2!' })).rejects.toThrow('Current password is required.');
+    const result = await service.changePassword(user.id, {
+      currentPassword: 'ExistingAdmin1!',
+      newPassword: 'NewAdminPassword2!',
+    });
+    expect(user.sessionVersion).toBe(2);
+    expect(JSON.parse(result.accessToken).sv).toBe(2);
+    expect(JSON.parse(result.refreshToken).sv).toBe(2);
+    const oldRefresh = JSON.stringify({ sub: user.id, typ: 'refresh', sv: 1 });
+    await expect(service.refreshToken(oldRefresh)).rejects.toThrow('Session revoked');
+  });
+
   it('keeps the forced flag when saving the new password fails', async () => {
     const { user, repo, service } = userSetup();
     const temporary = newPassword();

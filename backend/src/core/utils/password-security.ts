@@ -17,6 +17,12 @@ export function generateTemporaryPassword(): string {
   return chars.join('');
 }
 
+/** Admin-chosen passwords must be 12+ chars and include lower, upper, digit and symbol. */
+export function validAdminPassword(password: string): boolean {
+  return typeof password === 'string' && password.length >= 12 && password.length <= 50 &&
+    /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
+}
+
 /** Legacy tokens and rows had no version; a reset or forced change advances it. */
 export function sessionVersion(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;

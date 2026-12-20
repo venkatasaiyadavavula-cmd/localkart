@@ -40,6 +40,12 @@ export class User {
   @Column({ type: 'integer', nullable: true })
   sessionVersion: number | null;
 
+  @Column({ type: 'integer', nullable: true, default: 0 })
+  failedLoginAttempts: number | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  loginLockedUntil: Date | null;
+
   @Column({ type: 'enum', enum: UserRole, default: UserRole.CUSTOMER })
   role: UserRole;
 
