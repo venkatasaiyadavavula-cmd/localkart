@@ -15,6 +15,7 @@ import { LanguageToggle } from './language-toggle';
 import { LocationDialog } from '@/components/location/location-dialog';
 import { useTranslation } from '@/hooks/use-translation';
 import { cn } from '@/lib/utils';
+import { buildRegisterUrl, SELLER_ONBOARDING_PATH } from '@/lib/auth-routes';
 
 export function MobileHeader() {
   const router = useRouter();
@@ -182,6 +183,13 @@ export function MobileHeader() {
                         style={{ background: 'linear-gradient(135deg,#3D5AF1,#6D28D9)' }}
                       >
                         {t('signUpFree')}
+                      </Link>
+                      <Link
+                        href={buildRegisterUrl({ intent: 'seller', redirect: SELLER_ONBOARDING_PATH })}
+                        onClick={() => setShowProfileMenu(false)}
+                        className="block w-full text-center text-xs font-semibold text-violet-700 py-2 rounded-xl hover:bg-violet-50"
+                      >
+                        Sell on LocalKart
                       </Link>
                     </div>
                   )}

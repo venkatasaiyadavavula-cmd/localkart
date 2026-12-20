@@ -94,7 +94,7 @@ function LoginForm() {
             <Label htmlFor="phone">Phone Number</Label>
             <div className="relative">
               <Phone className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input id="phone" type="tel" placeholder="9876543210" className="pl-10" {...register('phone')} />
+              <Input id="phone" type="tel" inputMode="numeric" autoComplete="tel" placeholder="9876543210" className="pl-10" {...register('phone')} />
             </div>
             {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
           </div>
@@ -110,6 +110,7 @@ function LoginForm() {
               <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 id="password"
+                autoComplete="current-password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
                 className="pl-10 pr-10"

@@ -36,7 +36,8 @@ interface AuthStore {
   isLoading: boolean;
   _hasHydrated: boolean;
   login: (phone: string, password: string, rememberMe?: boolean) => Promise<void>;
-  register: (data: any) => Promise<void>;
+  register: (data: any) => Promise<any>;
+  convertToSeller: (phone: string, password: string, confirmed: boolean) => Promise<void>;
   logout: () => Promise<void>;
   sendOtp: (phone: string, mode?: string, orderId?: string | null) => Promise<void>;
   verifyOtp: (phone: string, otp: string, mode?: string, orderId?: string | null) => Promise<any>;
@@ -149,11 +150,36 @@ export const useAuthStore = create<AuthStore>()(
           if (!response.data) {
             throw new Error('Registration failed');
           }
+          const result = response.data.data ?? response.data;
+          if (result?.conversionRequired === true) {
+            set({ user: null, isAuthenticated: false, isLoading: false });
+            return result;
+          }
 
           // Registration does not log the user in — ensure no stale token remains.
           clearLocalAuthSession();
           clearAuthCookie();
           set({ user: null, isAuthenticated: false, isLoading: false });
+          return result;
+        } catch (error: any) {
+          set({ isLoading: false });
+          throw error;
+        }
+      },
+
+      convertToSeller: async (phone, password, confirmed) => {
+        set({ isLoading: true });
+        try {
+          const { data } = await apiClient.post('/auth/seller-conversion', { phone, password, confirmed }, { skipErrorToast: true, timeout: 15_000 });
+          const payload = data.data ?? data;
+          if (!payload?.accessToken || !payload?.refreshToken || !payload?.user) {
+            throw new Error('Could not convert this account. Please try again.');
+          }
+          localStorage.setItem('accessToken', payload.accessToken);
+          localStorage.setItem('refreshToken', payload.refreshToken);
+          setAuthCookie(payload.accessToken);
+          set({ user: payload.user, isAuthenticated: true, isLoading: false });
+          await useCartStore.getState().clearCart();
         } catch (error: any) {
           set({ isLoading: false });
           throw error;

@@ -198,7 +198,7 @@ export function Header() {
           <div className="flex items-center gap-3">
             <LanguageToggle className="!bg-transparent !border-white/10 !text-white/70 hover:!border-white/30" />
             <Link
-              href={buildLoginUrl({ intent: 'seller', redirect: SELLER_ONBOARDING_PATH })}
+              href={buildRegisterUrl({ intent: 'seller', redirect: SELLER_ONBOARDING_PATH })}
               className="flex items-center gap-1 text-xs font-bold transition-all duration-200 group"
               style={{ color: 'rgba(165,180,252,0.70)' }}
               onMouseEnter={e => (e.currentTarget.style.color = '#ffffff')}
@@ -564,7 +564,7 @@ export function Header() {
                     {t('login')}
                   </button>
                 </Link>
-                <Link href={buildRegisterUrl({ intent: 'customer' })}>
+                <Link href="/register">
                   <button
                     className="text-sm font-extrabold text-white px-5 py-2 rounded-xl transition-all duration-200 active:scale-[0.97]"
                     style={{
