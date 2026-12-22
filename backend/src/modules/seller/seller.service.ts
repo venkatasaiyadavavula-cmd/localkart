@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, In } from 'typeorm';
+import { Repository, Between, In, Not } from 'typeorm';
 import slugify from 'slugify';
 import { Shop, ShopStatus, ManualOverride } from '../../core/entities/shop.entity';
 import { User } from '../../core/entities/user.entity';
@@ -198,7 +198,7 @@ export class SellerService {
     const shop = await this.getShopByOwner(ownerId);
 
     const totalProducts = await this.productRepository.count({
-      where: { shopId: shop.id },
+      where: { shopId: shop.id, status: Not(ProductStatus.ARCHIVED) },
     });
 
     const activeProducts = await this.productRepository.count({
@@ -206,7 +206,7 @@ export class SellerService {
     });
 
     const lowStockProducts = await this.productRepository.count({
-      where: { shopId: shop.id, stock: Between(1, 4) },
+      where: { shopId: shop.id, stock: Between(1, 4), status: Not(ProductStatus.ARCHIVED) },
     });
 
     const totalOrders = await this.orderRepository.count({

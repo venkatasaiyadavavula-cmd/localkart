@@ -42,7 +42,12 @@ export class CartService {
     }) : [];
     const items = storedItems.map((item) => {
       const product = products.find((row) => row.id === item.productId);
-      return { ...item, shopOrderableAndVisible: !!product && isShopOrderableAndVisible(product.shop) };
+      return {
+        ...item,
+        shopOrderableAndVisible: !!product && isShopOrderableAndVisible(product.shop),
+        // Mirrors validateCartForCheckout: archived, unapproved and deleted products cannot be ordered.
+        productAvailable: !!product && product.status === ProductStatus.APPROVED,
+      };
     });
     const totalAmount = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);

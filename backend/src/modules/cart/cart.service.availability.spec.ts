@@ -24,9 +24,37 @@ describe('CartService shared shop visibility and orderability', () => {
     const { service } = makeCartService(ShopStatus.SUSPENDED);
     await expect(service.addToCart('customer-1', { productId: item.productId, quantity: 1 } as any))
       .rejects.toThrow(new BadRequestException('Shop is not currently accepting orders'));
-    const validateSpy = jest.spyOn(service, 'getCart').mockResolvedValue({ items: [{ ...item, shopOrderableAndVisible: false }], totalAmount: 10, totalItems: 1 });
+    const validateSpy = jest.spyOn(service, 'getCart').mockResolvedValue({ items: [{ ...item, shopOrderableAndVisible: false, productAvailable: true }], totalAmount: 10, totalItems: 1 });
     await expect(service.validateCartForCheckout('customer-1'))
       .rejects.toThrow(new BadRequestException('Shop for Rice is not accepting orders'));
     validateSpy.mockRestore();
+  });
+});
+
+describe('CartService product availability', () => {
+  it('marks an approved product as available', async () => {
+    const { service } = makeCartService(ShopStatus.APPROVED);
+    const cart = await service.getCart('customer-1');
+    expect(cart.items[0].productAvailable).toBe(true);
+  });
+
+  it('marks an archived product unavailable and refuses to check it out', async () => {
+    const { service, product } = makeCartService(ShopStatus.APPROVED);
+    product.status = ProductStatus.ARCHIVED;
+
+    const cart = await service.getCart('customer-1');
+
+    expect(cart.items[0].productAvailable).toBe(false);
+    await expect(service.validateCartForCheckout('customer-1'))
+      .rejects.toThrow(new BadRequestException('Product Rice is no longer available'));
+  });
+
+  it('marks a deleted product unavailable', async () => {
+    const { service, products } = makeCartService(ShopStatus.APPROVED);
+    products.find.mockResolvedValue([]);
+
+    const cart = await service.getCart('customer-1');
+
+    expect(cart.items[0].productAvailable).toBe(false);
   });
 });

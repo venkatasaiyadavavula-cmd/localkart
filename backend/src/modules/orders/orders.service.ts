@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, MoreThan } from 'typeorm';
+import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, MoreThan, Not } from 'typeorm';
 import { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../core/entities/order.entity';
 import { ReturnRequest } from '../../core/entities/return-request.entity';
 import { OrderItem } from '../../core/entities/order-item.entity';
@@ -146,7 +146,11 @@ export class OrdersService {
     const selected = [...new Set(ids)];
     const ordered = new Set((order.items ?? []).map((item) => item.productId));
     if (selected.some((id) => !ordered.has(id))) throw new BadRequestException('Select only products from this order.');
-    await manager.update(Product, { id: In(selected) }, { status: ProductStatus.OUT_OF_STOCK });
+    await manager.update(
+      Product,
+      { id: In(selected), status: Not(ProductStatus.ARCHIVED) },
+      { status: ProductStatus.OUT_OF_STOCK },
+    );
   }
 
   private assertSellerNotOrderingOwnShop(

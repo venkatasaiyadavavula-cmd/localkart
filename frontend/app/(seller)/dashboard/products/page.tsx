@@ -34,6 +34,7 @@ const statusConfig: Record<string, { label: string; color: string; icon: any }> 
   approved:     { label: 'Live',         color: 'bg-green-100 text-green-700', icon: CheckCircle },
   rejected:     { label: 'Rejected',     color: 'bg-red-100 text-red-700',     icon: XCircle },
   out_of_stock: { label: 'Out of Stock', color: 'bg-orange-100 text-orange-700', icon: AlertCircle },
+  archived:     { label: 'Archived',     color: 'bg-gray-100 text-gray-700',   icon: Package },
 };
 
 export default function SellerProductsPage() {
@@ -64,8 +65,14 @@ export default function SellerProductsPage() {
     if (!deleteId) return;
     setIsDeleting(true);
     try {
-      await deleteProduct(deleteId);
-      toast.success('Product deleted');
+      const outcome = await deleteProduct(deleteId);
+      if (outcome?.result === 'archived') {
+        toast.success('Product archived', {
+          description: 'It has past orders, so it was removed from your store and kept in order history.',
+        });
+      } else {
+        toast.success('Product deleted');
+      }
       setDeleteId(null);
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Failed to delete product. Please try again.'));
@@ -394,7 +401,8 @@ export default function SellerProductsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Product?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently remove the product. This cannot be undone.
+              This removes the product from your store. A product with past orders is archived so
+              your order history stays intact; otherwise it is deleted permanently. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

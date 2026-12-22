@@ -218,6 +218,14 @@ export class ModerationService {
     };
   }
 
+  private assertProductNotArchived(product: Product) {
+    if (product.status === ProductStatus.ARCHIVED) {
+      throw new BadRequestException(
+        'This product was removed by the seller and can no longer be moderated.',
+      );
+    }
+  }
+
   async approveProduct(id: string) {
     const product = await this.productRepository.findOne({
       where: { id },
@@ -227,6 +235,7 @@ export class ModerationService {
     if (!product) {
       throw new NotFoundException('Product not found');
     }
+    this.assertProductNotArchived(product);
 
     product.status = ProductStatus.APPROVED;
     await this.productRepository.save(product);
@@ -252,6 +261,7 @@ export class ModerationService {
     if (!product) {
       throw new NotFoundException('Product not found');
     }
+    this.assertProductNotArchived(product);
 
     product.status = ProductStatus.REJECTED;
     product.rejectionReason = reason;

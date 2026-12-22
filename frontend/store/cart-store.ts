@@ -22,6 +22,7 @@ export interface CartItem {
   slug?: string;
   categoryType?: string;
   shopOrderableAndVisible?: boolean;
+  productAvailable?: boolean;
 }
 
 interface CartStore {

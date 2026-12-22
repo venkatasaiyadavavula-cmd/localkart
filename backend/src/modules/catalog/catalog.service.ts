@@ -19,6 +19,7 @@ import { SearchQueryDto } from './dto/search-query.dto';
 import { enrichProductsWithShopHours, enrichProductWithShopHours } from '../../core/utils/shop-hours.util';
 import { productUpdateRequiresReapproval } from './product-reapproval.util';
 import { ProductVariantService } from './product-variant.service';
+import { ProductRemovalResult, removeProduct } from './product-removal.util';
 
 const PLAN_LIMITS: Record<SubscriptionPlan, number> = {
   [SubscriptionPlan.STARTER]:  40,
@@ -102,9 +103,10 @@ export class CatalogService {
     if (!product || !isShopOrderableAndVisible(product.shop)) {
       throw new NotFoundException('Product not found');
     }
-    // Increment view count
+    // Increment only the counter: saving the whole row could write a stale status back
+    // over a product the seller archived in the meantime.
+    await this.productRepository.increment({ id: product.id }, 'viewCount', 1);
     product.viewCount += 1;
-    await this.productRepository.save(product);
     return enrichProductWithShopHours(product);
   }
 
@@ -151,7 +153,7 @@ export class CatalogService {
 
     // Check product limit based on active subscription plan
     const currentProductCount = await this.productRepository.count({
-      where: { shopId: shop.id },
+      where: { shopId: shop.id, status: Not(ProductStatus.ARCHIVED) },
     });
 
     const subscription = await this.subscriptionRepository.findOne({
@@ -169,7 +171,7 @@ export class CatalogService {
     }
 
     const duplicateName = await this.productRepository.findOne({
-      where: { shopId: shop.id, name: createProductDto.name },
+      where: { shopId: shop.id, name: createProductDto.name, status: Not(ProductStatus.ARCHIVED) },
     });
     if (duplicateName) {
       throw new BadRequestException('You already have a product with this name');
@@ -216,7 +218,7 @@ export class CatalogService {
     }
 
     const product = await this.productRepository.findOne({
-      where: { id: productId, shopId: shop.id },
+      where: { id: productId, shopId: shop.id, status: Not(ProductStatus.ARCHIVED) },
     });
     if (!product) {
       throw new NotFoundException('Product not found');
@@ -251,7 +253,7 @@ export class CatalogService {
     return this.getSellerProductById(userId, productId);
   }
 
-  async deleteProduct(userId: string, productId: string) {
+  async deleteProduct(userId: string, productId: string): Promise<ProductRemovalResult> {
     const shop = await this.shopRepository.findOne({
       where: { ownerId: userId },
     });
@@ -259,14 +261,18 @@ export class CatalogService {
       throw new ForbiddenException('Shop not found');
     }
 
-    const product = await this.productRepository.findOne({
-      where: { id: productId, shopId: shop.id },
-    });
-    if (!product) {
-      throw new NotFoundException('Product not found');
-    }
+    return this.productRepository.manager.transaction(async (manager) => {
+      // Checkout locks this row too, so the order check below cannot go stale.
+      const product = await manager.findOne(Product, {
+        where: { id: productId, shopId: shop.id, status: Not(ProductStatus.ARCHIVED) },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!product) {
+        throw new NotFoundException('Product not found');
+      }
 
-    await this.productRepository.remove(product);
+      return removeProduct(manager, product.id);
+    });
   }
 
   async getSellerProducts(userId: string, query: SearchQueryDto) {
@@ -285,7 +291,10 @@ export class CatalogService {
     } = query;
 
     const skip = (page - 1) * limit;
-    const where: FindOptionsWhere<Product> = { shopId: shop.id };
+    const where: FindOptionsWhere<Product> = {
+      shopId: shop.id,
+      status: Not(ProductStatus.ARCHIVED),
+    };
 
     if (query.search) {
       where.name = ILike(`%${query.search}%`);
@@ -314,7 +323,7 @@ export class CatalogService {
     }
 
     const product = await this.productRepository.findOne({
-      where: { id: productId, shopId: shop.id },
+      where: { id: productId, shopId: shop.id, status: Not(ProductStatus.ARCHIVED) },
       relations: ['shop', 'category'],
     });
 
@@ -332,7 +341,9 @@ export class CatalogService {
       throw new NotFoundException('Shop not found');
     }
 
-    const used = await this.productRepository.count({ where: { shopId: shop.id } });
+    const used = await this.productRepository.count({
+      where: { shopId: shop.id, status: Not(ProductStatus.ARCHIVED) },
+    });
     const subscription = await this.subscriptionRepository.findOne({
       where: { shopId: shop.id, status: SubscriptionStatus.ACTIVE },
       order: { endDate: 'DESC' },

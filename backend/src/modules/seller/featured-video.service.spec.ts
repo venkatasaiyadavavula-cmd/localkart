@@ -1,6 +1,30 @@
 import { FeaturedVideoService } from './featured-video.service';
 import { ProductStatus } from '../../core/entities/product.entity';
+import { Not } from 'typeorm';
 import { FEATURED_VIDEO_PRICE } from './ad-packages';
+
+describe('FeaturedVideoService.getActiveFeaturedVideos', () => {
+  it('never returns a video of an archived product', async () => {
+    const featuredRepo = {
+      update: jest.fn().mockResolvedValue({ affected: 0 }),
+      find: jest.fn().mockResolvedValue([]),
+    };
+    const service = new FeaturedVideoService(
+      featuredRepo as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.getActiveFeaturedVideos();
+
+    expect(featuredRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ product: { status: Not(ProductStatus.ARCHIVED) } }),
+      }),
+    );
+  });
+});
 
 describe('FeaturedVideoService.promoteVideo', () => {
   it('records a ₹29 accrual when featuring a video', async () => {

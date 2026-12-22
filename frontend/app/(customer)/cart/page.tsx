@@ -50,6 +50,7 @@ export default function CartPage() {
   const { data: shopDetails, isLoading: isShopLoading } = useShop(shopId);
   const shopUnavailable = items.some((item) => item.shopOrderableAndVisible === false)
     || (!!shopId && !isShopLoading && !shopDetails);
+  const hasUnavailableProduct = items.some((item) => item.productAvailable === false);
 
   const handleUpdateQuantity = async (productId: string, newQuantity: number) => {
     if (newQuantity < 1) return;
@@ -136,6 +137,12 @@ export default function CartPage() {
         </div>
       )}
 
+      {hasUnavailableProduct && (
+        <div role="alert" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-950">
+          Some items are no longer available. Remove them from your cart before checkout.
+        </div>
+      )}
+
       {/* Shop Status Banner */}
       {shopDetails && (
         <div className="mt-4">
@@ -198,6 +205,9 @@ export default function CartPage() {
                             <p className="text-sm font-semibold text-primary">
                               {formatPrice(item.price)}
                             </p>
+                            {item.productAvailable === false && (
+                              <p className="text-xs font-semibold text-destructive">No longer available</p>
+                            )}
                           </div>
                           <button
                             onClick={() => handleRemoveItem(item.productId)}
@@ -220,7 +230,7 @@ export default function CartPage() {
                               size="icon"
                               className="h-8 w-8"
                               onClick={() => handleUpdateQuantity(item.productId, item.quantity - 1)}
-                              disabled={item.quantity <= 1 || updatingId === item.productId}
+                              disabled={item.quantity <= 1 || updatingId === item.productId || item.productAvailable === false}
                             >
                               <Minus className="h-3 w-3" />
                             </Button>
@@ -232,7 +242,7 @@ export default function CartPage() {
                               size="icon"
                               className="h-8 w-8"
                               onClick={() => handleUpdateQuantity(item.productId, item.quantity + 1)}
-                              disabled={item.quantity >= item.maxQuantity || updatingId === item.productId}
+                              disabled={item.quantity >= item.maxQuantity || updatingId === item.productId || item.productAvailable === false}
                             >
                               <Plus className="h-3 w-3" />
                             </Button>
@@ -307,7 +317,7 @@ export default function CartPage() {
                 className="mt-6 w-full"
                 size="lg"
                 onClick={handleCheckout}
-                disabled={shopUnavailable}
+                disabled={shopUnavailable || hasUnavailableProduct}
               >
                 Proceed to Checkout
                 <ArrowRight className="ml-2 h-4 w-4" />
