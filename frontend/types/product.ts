@@ -18,7 +18,8 @@ export type ProductStatus =
   | 'pending'
   | 'approved'
   | 'rejected'
-  | 'out_of_stock';
+  | 'out_of_stock'
+  | 'archived';
 
 export interface Product {
   id: string;

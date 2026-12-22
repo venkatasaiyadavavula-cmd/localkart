@@ -2,7 +2,7 @@ import {
   Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan, MoreThan } from 'typeorm';
+import { Repository, LessThan, MoreThan, Not } from 'typeorm';
 import { Cron } from '@nestjs/schedule';
 import { FeaturedVideo, FeaturedVideoStatus } from '../../core/entities/featured-video.entity';
 import { Product, ProductStatus } from '../../core/entities/product.entity';
@@ -107,6 +107,7 @@ export class FeaturedVideoService {
       where: {
         status: FeaturedVideoStatus.ACTIVE,
         expiresAt: MoreThan(new Date()),
+        product: { status: Not(ProductStatus.ARCHIVED) },
       },
       relations: ['product', 'shop', 'product.shop'],
       order: { createdAt: 'DESC' },

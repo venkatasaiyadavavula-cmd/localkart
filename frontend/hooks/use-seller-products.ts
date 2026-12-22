@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api/client';
-import { normalizeList } from '@/lib/utils';
+import { normalizeList, unwrapApiData } from '@/lib/utils';
 import type { Product } from '@/types/product';
 
 export function useSellerProducts(params: Record<string, unknown> = {}) {
@@ -25,7 +25,9 @@ export function useSellerProducts(params: Record<string, unknown> = {}) {
   const deleteMutation = useMutation({
     retry: false,
     mutationFn: async (productId: string) => {
-      return apiClient.delete(`/catalog/seller/products/${productId}`, { skipErrorToast: true });
+      const { data } = await apiClient.delete(`/catalog/seller/products/${productId}`, { skipErrorToast: true });
+      // Products with past orders are archived instead of deleted.
+      return unwrapApiData<{ result?: 'deleted' | 'archived' } | undefined>(data);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['seller', 'products'] });

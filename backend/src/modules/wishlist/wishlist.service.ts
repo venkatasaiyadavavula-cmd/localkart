@@ -2,7 +2,8 @@ import {
   Injectable, NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
+import { Product, ProductStatus } from '../../core/entities/product.entity';
 import { Wishlist } from '../../core/entities/wishlist.entity';
 
 @Injectable()
@@ -10,6 +11,8 @@ export class WishlistService {
   constructor(
     @InjectRepository(Wishlist)
     private readonly wishlistRepo: Repository<Wishlist>,
+    @InjectRepository(Product)
+    private readonly productRepo: Repository<Product>,
   ) {}
 
   async toggle(userId: string, productId: string): Promise<{ added: boolean }> {
@@ -22,6 +25,13 @@ export class WishlistService {
       return { added: false };
     }
 
+    const archived = await this.productRepo.exists({
+      where: { id: productId, status: ProductStatus.ARCHIVED },
+    });
+    if (archived) {
+      throw new NotFoundException('Product not found');
+    }
+
     await this.wishlistRepo.save(
       this.wishlistRepo.create({ userId, productId }),
     );
@@ -30,7 +40,7 @@ export class WishlistService {
 
   async getWishlist(userId: string) {
     return this.wishlistRepo.find({
-      where: { userId },
+      where: { userId, product: { status: Not(ProductStatus.ARCHIVED) } },
       relations: ['product', 'product.shop'],
       order: { savedAt: 'DESC' },
     });

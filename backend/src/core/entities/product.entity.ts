@@ -20,6 +20,8 @@ export enum ProductStatus {
   APPROVED = 'approved',
   REJECTED = 'rejected',
   OUT_OF_STOCK = 'out_of_stock',
+  /** Removed by the seller but kept because orders reference it. */
+  ARCHIVED = 'archived',
 }
 
 export enum ProductCategoryType {

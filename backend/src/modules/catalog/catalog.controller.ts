@@ -202,9 +202,8 @@ export class CatalogController {
 
   @Delete('seller/products/:id')
   @Roles(UserRole.SELLER)
-  @HttpCode(HttpStatus.NO_CONTENT)
   async deleteProduct(@CurrentUser() user: any, @Param('id') id: string) {
-    await this.catalogService.deleteProduct(user.id, id);
+    return this.catalogService.deleteProduct(user.id, id);
   }
 
   @ReadThrottle()

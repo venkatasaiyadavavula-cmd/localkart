@@ -59,6 +59,7 @@ export class SubscriptionService {
       .createQueryBuilder()
       .from('products', 'p')
       .where('p.shopId = :shopId', { shopId: shop.id })
+      .andWhere('p.status != :archived', { archived: 'archived' })
       .select('COUNT(*)', 'count')
       .getRawOne();
 

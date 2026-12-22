@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { validateSync } from 'class-validator';
+import { In, Not } from 'typeorm';
 import { OrdersService } from './orders.service';
 import { Order, OrderStatus, PaymentMethod, PaymentStatus } from '../../core/entities/order.entity';
 import { OrderItem } from '../../core/entities/order-item.entity';
@@ -189,6 +190,16 @@ describe('seller response order flow', () => {
     expect(h.products.get(PRODUCT_ID).stock).toBe(10);
     const invalid = harness([waiting()]);
     await expect(seller(invalid.service, OrderStatus.REJECTED, SellerOrderReasonCode.OUT_OF_STOCK, [OTHER_ID])).rejects.toThrow(/only products from this order/i);
+  });
+
+  it('never turns an archived product back into an out-of-stock one', async () => {
+    const h = harness([waiting()]);
+    await seller(h.service, OrderStatus.REJECTED, SellerOrderReasonCode.OUT_OF_STOCK, [PRODUCT_ID]);
+    expect(h.manager.update).toHaveBeenCalledWith(
+      Product,
+      { id: In([PRODUCT_ID]), status: Not(ProductStatus.ARCHIVED) },
+      { status: ProductStatus.OUT_OF_STOCK },
+    );
   });
 
   it('auto-cancels at the deadline and is safe on repeated scheduler runs', async () => {

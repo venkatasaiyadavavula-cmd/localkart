@@ -2,7 +2,7 @@ import { AdCampaignService } from './ad-campaign.service';
 import { AdStatus, AdType } from '../../core/entities/sponsored-product.entity';
 import { ProductStatus } from '../../core/entities/product.entity';
 import { AD_PACKAGES } from './ad-packages';
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 describe('AdCampaignService', () => {
   const shop = { id: 'shop-1', ownerId: 'owner-1' };
@@ -32,6 +32,8 @@ describe('AdCampaignService', () => {
     };
     const featuredVideoRepository = {
       findAndCount: jest.fn().mockResolvedValue([[], 0]),
+      findOne: jest.fn(),
+      save: jest.fn(),
     };
     const adChargeRepository = {
       create: jest.fn((data) => data),
@@ -52,6 +54,7 @@ describe('AdCampaignService', () => {
       service,
       adRepository,
       productRepository,
+      featuredVideoRepository,
       adChargeRepository,
     };
   }
@@ -147,6 +150,49 @@ describe('AdCampaignService', () => {
     expect(productRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ isSponsored: true }),
     );
+  });
+
+  it.each([
+    [
+      'seller resume',
+      (service: AdCampaignService) => service.resumeCampaign('owner-1', 'campaign-1'),
+    ],
+    [
+      'seller pause',
+      (service: AdCampaignService) => service.pauseCampaign('owner-1', 'campaign-1'),
+    ],
+    ['admin resume', (service: AdCampaignService) => service.resumeCampaignAsAdmin('campaign-1')],
+    ['admin pause', (service: AdCampaignService) => service.pauseCampaignAsAdmin('campaign-1')],
+  ])('blocks %s once the product is archived', async (_label, action) => {
+    const { service, adRepository, productRepository } = buildService();
+    adRepository.findOne.mockResolvedValue({
+      id: 'campaign-1',
+      shopId: shop.id,
+      productId: product.id,
+      status: AdStatus.CANCELLED,
+      pausedByAdmin: false,
+      endDate: new Date(),
+      product: { ...product, status: ProductStatus.ARCHIVED },
+    });
+
+    await expect(action(service)).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(adRepository.save).not.toHaveBeenCalled();
+    expect(productRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('blocks admin resume of a featured video whose product is archived', async () => {
+    const { service, featuredVideoRepository } = buildService();
+    featuredVideoRepository.findOne.mockResolvedValue({
+      id: 'fv-1',
+      pausedByAdmin: true,
+      expiresAt: new Date(Date.now() + 60_000),
+      product: { ...product, status: ProductStatus.ARCHIVED },
+    });
+
+    await expect(service.resumeCampaignAsAdmin('fv-1')).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(featuredVideoRepository.save).not.toHaveBeenCalled();
   });
 
   it('admin resume clears pausedByAdmin and reactivates sponsorship', async () => {

@@ -126,6 +126,7 @@ export class AdCampaignService {
     if (!campaign) {
       throw new NotFoundException('Campaign not found');
     }
+    this.assertProductNotArchived(campaign.product);
 
     if (dto.status) {
       this.assertSellerMaySetStatus(campaign, dto.status);
@@ -158,6 +159,7 @@ export class AdCampaignService {
       relations: ['product'],
     });
     if (campaign) {
+      this.assertProductNotArchived(campaign.product);
       await this.applyCampaignStatus(campaign, AdStatus.PAUSED);
       campaign.status = AdStatus.PAUSED;
       campaign.pausedByAdmin = true;
@@ -184,6 +186,7 @@ export class AdCampaignService {
       relations: ['product'],
     });
     if (campaign) {
+      this.assertProductNotArchived(campaign.product);
       campaign.pausedByAdmin = false;
       await this.applyCampaignStatus(campaign, AdStatus.ACTIVE);
       campaign.status = AdStatus.ACTIVE;
@@ -191,10 +194,14 @@ export class AdCampaignService {
       return campaign;
     }
 
-    const featured = await this.featuredVideoRepository.findOne({ where: { id } });
+    const featured = await this.featuredVideoRepository.findOne({
+      where: { id },
+      relations: ['product'],
+    });
     if (!featured) {
       throw new NotFoundException('Campaign not found');
     }
+    this.assertProductNotArchived(featured.product);
     if (!featured.pausedByAdmin) {
       throw new BadRequestException('Featured video was not paused by admin');
     }
@@ -350,6 +357,12 @@ export class AdCampaignService {
         featuredVideoId: params.featuredVideoId ?? null,
       }),
     );
+  }
+
+  private assertProductNotArchived(product?: Product) {
+    if (product?.status === ProductStatus.ARCHIVED) {
+      throw new BadRequestException('This product has been removed, so its campaign can no longer be changed.');
+    }
   }
 
   private assertSellerMaySetStatus(campaign: SponsoredProduct, status: AdStatus) {
