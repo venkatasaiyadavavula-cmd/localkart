@@ -14,8 +14,9 @@ import razorpayInstance from '../../config/razorpay.config';
 import {
   daysOverdueFromFridayDue,
   formatWeekLabel,
-  getWeekEndingFriday,
+  getWeekOrderRange,
   getWeekStartSaturday,
+  istDayOfWeek,
   toIstDateString,
   parseDateOnly,
 } from './commission-week.util';
@@ -26,9 +27,7 @@ import {
   COMMISSION_TIME_ZONE, WEEKLY_BILL_CRON, DAILY_COMMISSION_MAINTENANCE_CRON,
   FINE_PER_DAY, SUSPEND_AFTER_OVERDUE_DAYS, isCommissionAutoSuspendEnabled, shouldAutoSuspendCommission,
 } from './commission.constants';
-import {
-  getBillingWindowForBillDate, getMostRecentFriday, getBillDateForDeliveredAt, addIstCalendarDays, getCurrentBillingWindow,
-} from './commission-week.util';
+import { getBillingWindowForBillDate, getCurrentBillingWindow, getMostRecentFriday } from './commission-week.util';
 
 @Injectable()
 export class CommissionService {
@@ -117,32 +116,32 @@ export class CommissionService {
     })).sort((a, b) => b.commissionAmount - a.commissionAmount);
   }
 
-  // Weekly bill: Friday 00:00 IST. This also catches up the latest missed Friday after restart.
+  // Weekly bill: Friday 00:00 IST. Bills are created on Fridays only and dated that day, so none starts
+  // out overdue. Unbilled deliveries from earlier weeks are carried onto it.
   @Cron(WEEKLY_BILL_CRON, { timeZone: COMMISSION_TIME_ZONE })
-  async generateWeeklyBills() {
-    const billDate = getMostRecentFriday(new Date());
+  async generateWeeklyBills(now = new Date()) {
+    if (istDayOfWeek(now) !== 5) {
+      const billDate = getCurrentBillingWindow(now).billDate;
+      const nextFriday = parseDateOnly(billDate).toLocaleDateString('en-IN', {
+        day: 'numeric', month: 'short', year: 'numeric', timeZone: COMMISSION_TIME_ZONE,
+      });
+      const skippedReason = `No bills were created. Commission bills are only generated on Fridays (IST). Unbilled deliveries will be billed on Friday ${nextFriday}.`;
+      this.logger.log(skippedReason);
+      return { billDate, shopsChecked: 0, created: 0, skippedReason };
+    }
+
+    const billDate = toIstDateString(now);
     const shops = await this.shopRepo.find({ where: { status: ShopStatus.APPROVED } });
     let created = 0;
     for (const shop of shops) {
       try {
-        // If a process was down across Fridays, replay each unbilled delivery week in order.
-        const oldestUnbilled = await this.orderRepo.findOne({
-          where: { shopId: shop.id, status: OrderStatus.DELIVERED, paymentStatus: Not(PaymentStatus.REFUNDED), billedInCommissionBillId: IsNull() },
-          order: { deliveredAt: 'ASC' },
-        });
-        const firstMissedBillDate = oldestUnbilled?.deliveredAt
-          ? getBillDateForDeliveredAt(oldestUnbilled.deliveredAt)
-          : billDate;
-        const replayStart = firstMissedBillDate <= billDate ? firstMissedBillDate : billDate;
-        for (let replayDate = replayStart; replayDate <= billDate; replayDate = addIstCalendarDays(replayDate, 7)) {
-          if (await this.generateWeeklyBillForShop(shop.id, replayDate)) created++;
-        }
+        if (await this.generateWeeklyBillForShop(shop.id, billDate)) created++;
       } catch (error) {
         this.logger.error(`Commission bill generation deferred for shop ${shop.id}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    this.logger.log(`Weekly commission catch-up checked ${shops.length} shops through bill date ${billDate}; ${created} created or updated.`);
-    return { billDate, shopsChecked: shops.length, created };
+    this.logger.log(`Weekly commission run for ${billDate} checked ${shops.length} shops; ${created} created or updated.`);
+    return { billDate, shopsChecked: shops.length, created, skippedReason: null };
   }
 
   /** @deprecated Kept for the existing admin trigger; computes a weekly bill only. */
@@ -209,18 +208,12 @@ export class CommissionService {
       const shop = await scopedShopRepo.findOne({ where: { id: shopId }, lock: { mode: 'pessimistic_write' } });
       if (!shop) throw new NotFoundException('Shop not found');
 
-      let existingBill = await billRepo.findOne({ where: { shopId, billDate }, lock: { mode: 'pessimistic_write' } });
-      const priorFriday = weekStartDate;
-      const priorLegacyBill = await billRepo.findOne({ where: { shopId, billDate: priorFriday } });
-      if (priorLegacyBill && priorLegacyBill.weekStartDate === getWeekStartSaturday(priorFriday)) {
-        await this.linkLegacyBillOrders(orderRepo, priorLegacyBill);
-      }
+      // Must run before choosing orders, or ones already on an old bill would be billed again.
+      await this.recordOldBillMembership(billRepo, orderRepo, shopId);
 
-      // A pre-deployment Friday 22:00 run may have created this date using the old Sat–Fri window.
-      if (existingBill && existingBill.weekStartDate === getWeekStartSaturday(billDate)) {
-        await this.linkLegacyBillOrders(orderRepo, existingBill);
-        return existingBill;
-      }
+      const existingBill = await billRepo.findOne({ where: { shopId, billDate }, lock: { mode: 'pessimistic_write' } });
+      // An old-format bill already dated today is left as it is; other orders go on the next bill.
+      if (existingBill && existingBill.weekStartDate === getWeekStartSaturday(billDate)) return existingBill;
 
       const orders = await this.findUnbilledDeliveredOrders(shopId, { start, end }, orderRepo);
       const unbilledVideoCharges = await this.findUnbilledVideoCharges(videoChargeRepo, shopId, start, end);
@@ -282,21 +275,56 @@ export class CommissionService {
     }
   }
 
-  /** Link a legacy Sat–Fri bill only when its complete historic order total reconciles exactly. */
-  private async linkLegacyBillOrders(orderRepo: Repository<Order>, bill: CommissionBill) {
-    const legacyStart = getWeekStartSaturday(bill.billDate);
-    const legacyRange = {
-      start: new Date(`${legacyStart}T00:00:00+05:30`),
-      end: new Date(`${bill.billDate}T23:59:59.999+05:30`),
-    };
-    const orders = await orderRepo.find({
-      where: { shopId: bill.shopId, status: OrderStatus.DELIVERED, deliveredAt: Between(legacyRange.start, legacyRange.end) },
-    });
-    const amount = Number(orders.reduce((sum, order) => sum + Number(order.commissionAmount || 0), 0).toFixed(2));
-    if (orders.length !== Number(bill.orderCount) || amount !== Number(bill.commissionAmount)) {
-      throw new BadRequestException(`Legacy bill ${bill.id} cannot be reconciled to delivered order rows. Pause this shop's cut-over bill and reconcile order references manually to prevent duplicate or skipped commission.`);
+  /** Old Sat–Fri bills were saved without recording which orders they charged. Record it once. */
+  private async recordOldBillMembership(billRepo: Repository<CommissionBill>, orderRepo: Repository<Order>, shopId: string) {
+    const bills = await billRepo.find({ where: { shopId }, order: { billDate: 'ASC' } });
+    for (const bill of bills) {
+      if (bill.weekStartDate !== getWeekStartSaturday(bill.billDate)) continue;
+      if (await orderRepo.count({ where: { billedInCommissionBillId: bill.id } })) continue;
+      await this.linkLegacyBillOrders(orderRepo, bill);
     }
-    await this.markOrdersBilled(orderRepo, orders.filter((order) => !order.billedInCommissionBillId), bill.id);
+  }
+
+  /**
+   * An old bill covers the first `orderCount` orders of its week by delivery time, including ones returned
+   * or refunded since. Delivery after the bill was created does not prove an order is unbilled, because a
+   * later run could rewrite an unpaid bill. If the totals do not match, only orders delivered before the bill
+   * was created count as billed and the mismatch is logged. Everything else goes on the next bill.
+   */
+  private async linkLegacyBillOrders(orderRepo: Repository<Order>, bill: CommissionBill) {
+    const { start, end } = getWeekOrderRange(bill.billDate);
+    const inWeek = { shopId: bill.shopId, deliveredAt: Between(start, end), billedInCommissionBillId: IsNull() };
+    const delivered = await orderRepo.find({ where: { ...inWeek, status: OrderStatus.DELIVERED } });
+    const returned = await orderRepo.find({
+      where: { ...inWeek, status: In([OrderStatus.RETURN_REQUESTED, OrderStatus.RETURNED]) },
+    });
+    // An order that was already returned when the bill was created cannot be on it.
+    const returnedLater = returned.filter((order) => order.updatedAt >= bill.createdAt);
+    const candidates = [...new Map([...delivered, ...returnedLater].map((order) => [order.id, order])).values()]
+      .sort((a, b) => Number(a.deliveredAt) - Number(b.deliveredAt) || a.id.localeCompare(b.id));
+
+    const sum = (rows: Order[], field: 'commissionAmount' | 'totalAmount') =>
+      Number(rows.reduce((total, order) => total + Number(order[field] || 0), 0).toFixed(2));
+    const first = candidates.slice(0, Number(bill.orderCount));
+    const matches = first.length === Number(bill.orderCount)
+      && sum(first, 'commissionAmount') === Number(bill.commissionAmount)
+      && sum(first, 'totalAmount') === Number(bill.totalOrderValue);
+    const billed = matches ? first : candidates.filter((order) => order.deliveredAt < bill.createdAt);
+
+    if (!matches) {
+      this.logger.warn(
+        `Old commission bill does not match its orders: shop=${bill.shopId} bill=${bill.id} (${bill.billDate}). `
+        + `Expected ${bill.orderCount} orders, commission ${bill.commissionAmount}, order value ${bill.totalOrderValue}. `
+        + `Actual first ${first.length} of ${candidates.length} orders: commission ${sum(first, 'commissionAmount')}, order value ${sum(first, 'totalAmount')}. `
+        + `Treating ${billed.length} delivered before the bill was created as billed; the rest go on the next bill.`,
+      );
+    }
+    if (billed.length) {
+      await orderRepo.update(
+        { id: In(billed.map((order) => order.id)), billedInCommissionBillId: IsNull() },
+        { billedInCommissionBillId: bill.id },
+      );
+    }
   }
 
   /**
@@ -350,12 +378,6 @@ export class CommissionService {
         { commissionBillId: billId },
       );
     }
-  }
-
-  /** @deprecated Use generateWeeklyBillForShop */
-  async generateBillForShop(shopId: string, date: string): Promise<CommissionBill | null> {
-    const friday = getWeekEndingFriday(new Date(`${date}T12:00:00+05:30`));
-    return this.generateWeeklyBillForShop(shopId, friday);
   }
 
   // ─── Create Razorpay order for commission payment ────────────

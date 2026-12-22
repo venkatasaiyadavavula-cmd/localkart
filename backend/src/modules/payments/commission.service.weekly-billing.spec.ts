@@ -15,6 +15,7 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
       : null;
 
     const innerBillRepo = {
+      find: jest.fn(async () => (billState ? [billState] : [])),
       findOne: jest.fn(async () => billState),
       create: jest.fn((data) => data),
       save: jest.fn(async (data) => {
@@ -127,13 +128,13 @@ describe('CommissionService.generateWeeklyBillForShop', () => {
   it('reconciles legacy 18 Dec Sat–Fri bill membership before billing the 18–24 Dec window', async () => {
     const { service, orderRepo } = buildWeeklyService();
     const legacyOrders = [
-      { id: 'legacy-dec-12', commissionAmount: 12 },
-      { id: 'legacy-dec-18', commissionAmount: 12 },
+      { id: 'legacy-dec-12', commissionAmount: 12, totalAmount: 100 },
+      { id: 'legacy-dec-18', commissionAmount: 12, totalAmount: 100 },
     ] as Order[];
     orderRepo.find.mockResolvedValue(legacyOrders);
     const legacyBill = {
       id: 'legacy-bill-18', shopId, billDate: '2026-12-18', weekStartDate: '2026-12-12',
-      orderCount: 2, commissionAmount: 24,
+      orderCount: 2, commissionAmount: 24, totalOrderValue: 200,
     } as CommissionBill;
 
     await (service as any).linkLegacyBillOrders(orderRepo as any, legacyBill);
