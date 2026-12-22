@@ -187,7 +187,8 @@ export class CommissionController {
   @Roles(UserRole.ADMIN)
   @UseGuards(RolesGuard)
   async generateToday() {
-    await this.commissionService.generateWeeklyBills();
-    return { success: true, message: 'Weekly commission bills generated for the previous Friday–Thursday window' };
+    const { skippedReason } = await this.commissionService.generateWeeklyBills();
+    if (skippedReason) return { success: false, message: skippedReason };
+    return { success: true, message: 'Weekly commission bills generated for deliveries up to Thursday, including any not yet billed.' };
   }
 }

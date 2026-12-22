@@ -147,8 +147,10 @@ export default function AdminCommissionsPage() {
 
   const handleGenerateBills = async () => {
     try {
-      await generateWeeklyBills();
-      toast.success('Weekly bills generated for the previous Friday–Thursday window');
+      const result = (await generateWeeklyBills()) as { success?: boolean; message?: string };
+      // Outside Friday (IST) the server creates nothing and says why.
+      if (result?.success === false) toast.info(result.message, { duration: 10000 });
+      else toast.success(result?.message ?? 'Weekly bills generated');
       setConfirmGenerate(false);
     } catch {
       toast.error('Failed to generate weekly bills');
@@ -502,8 +504,8 @@ export default function AdminCommissionsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Generate weekly bills?</AlertDialogTitle>
             <AlertDialogDescription>
-              This runs the same Friday 12 AM job: one bill per shop for delivered orders from the previous Friday
-              through Thursday. Existing bills for the window are not duplicated.
+              This runs the same Friday 12 AM job and only creates bills on a Friday (IST): one bill per shop for
+              delivered orders up to Thursday that are not yet billed. Existing bills are not duplicated.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

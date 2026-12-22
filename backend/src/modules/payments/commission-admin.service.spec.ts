@@ -65,6 +65,10 @@ describe('CommissionService admin billing', () => {
   });
 
   describe('getAdminBills', () => {
+    // Two days after the fixture's due date, matching its daysOverdue: 2 and fineAmount: 50.
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-20T12:00:00+05:30') }));
+    afterEach(() => jest.useRealTimers());
+
     it('filters by status and enriches totals', async () => {
       const bill = buildBill();
       billRepo.findAndCount.mockResolvedValue([[bill], 1]);
